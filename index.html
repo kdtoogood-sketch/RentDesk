@@ -6817,7 +6817,7 @@ async function viewDocSlot(ctx,person,docKey,only){
     <div class="dv-body" id="dvBody"><div class="dv-msg">⏳ Loading…</div></div>
     <div class="dv-bar"><button class="btn btn-ghost btn-sm" id="dvShare" disabled onclick="dvShare()">📤 Share</button><button class="btn btn-ghost btn-sm" id="dvDl" disabled onclick="dvDownload()">⬇ Download</button><button class="btn btn-orange btn-sm" id="dvPrint" disabled onclick="dvPrint()">🖨 Print</button></div>`;
   ov.classList.add('open'); document.body.style.overflow='hidden';
-  _dv={title,files:[],pages:[]};
+  _dv={title,files:[],pages:[],idDoc:['aadhaar','pan','office_id','photo'].includes(docKey)};
   const body=document.getElementById('dvBody'); body.innerHTML='';
   for(const f of files){
     const data=await _getFileData(f);
@@ -6858,11 +6858,28 @@ function dvDownload(){
   if(!_dv)return;
   _dv.files.forEach((f,i)=>setTimeout(()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(_dvFile(f)); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000); },i*600));
 }
-function dvPrint(){
+// ID cards (Aadhaar / PAN …) scanned on an A4 page: cut away the plain paper so the card(s) fill the printed page
+function _trimCanvas(src){
+  const W=src.naturalWidth||src.width, H=src.naturalHeight||src.height; if(!W||!H)return src;
+  const q=Math.min(1,500/Math.max(W,H)), t=document.createElement('canvas'); t.width=Math.max(1,Math.round(W*q)); t.height=Math.max(1,Math.round(H*q));
+  const g=t.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,t.width,t.height); g.drawImage(src,0,0,t.width,t.height); const d=g.getImageData(0,0,t.width,t.height).data;
+  const rows=new Array(t.height).fill(0), cols=new Array(t.width).fill(0);
+  for(let y=0;y<t.height;y++)for(let x=0;x<t.width;x++){ const i=(y*t.width+x)*4; if(d[i]<232||d[i+1]<232||d[i+2]<232){ rows[y]++; cols[x]++; } }
+  const rT=t.width*0.01, cT=t.height*0.01;                    // ignore specks and thin scanner lines
+  let y0=rows.findIndex(v=>v>rT), y1=t.height-1-[...rows].reverse().findIndex(v=>v>rT), x0=cols.findIndex(v=>v>cT), x1=t.width-1-[...cols].reverse().findIndex(v=>v>cT);
+  if(y0<0||x0<0||y1<=y0||x1<=x0)return src;
+  const pad=Math.round(Math.max(t.width,t.height)*0.015); x0=Math.max(0,x0-pad); y0=Math.max(0,y0-pad); x1=Math.min(t.width-1,x1+pad); y1=Math.min(t.height-1,y1+pad);
+  if((x1-x0+1)*(y1-y0+1)>t.width*t.height*0.8)return src;     // already mostly card — leave it
+  const sx=Math.round(x0/q), sy=Math.round(y0/q), sw=Math.min(W-sx,Math.round((x1-x0+1)/q)), sh=Math.min(H-sy,Math.round((y1-y0+1)/q));
+  const c=document.createElement('canvas'); c.width=sw; c.height=sh; const cx=c.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,sw,sh); cx.drawImage(src,sx,sy,sw,sh,0,0,sw,sh); return c;
+}
+function _trimDataUrl(src){ return new Promise(ok=>{ const im=new Image(); im.onload=()=>{ try{ const c=_trimCanvas(im); ok(c===im?src:c.toDataURL('image/jpeg',0.9)); }catch(e){ ok(src); } }; im.onerror=()=>ok(src); im.src=src; }); }
+async function dvPrint(){
   if(!_dv||!_dv.pages.length)return;
   const w=window.open('','_blank'); if(!w){toast('❌ Allow pop-ups to print');return;}
-  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>'+_escHtml(_dv.title)+'</title><style>@page{margin:8mm}body{margin:0}img{display:block;max-width:100%;max-height:277mm;margin:0 auto 6mm;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>'
-    +_dv.pages.map(p=>'<img src="'+p+'"/>').join('')+'<scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},300);};</scr'+'ipt></body></html>');
+  const dv=_dv; let pages=dv.pages; if(dv.idDoc){ try{ w.document.write('<p style="font-family:sans-serif;padding:24px;color:#555;">Preparing…</p>'); }catch(e){} pages=await Promise.all(pages.map(_trimDataUrl)); try{ w.document.open(); }catch(e){} }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>'+_escHtml(dv.title)+'</title><style>@page{margin:8mm}body{margin:0}img{display:block;max-width:100%;max-height:277mm;margin:0 auto 6mm;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>'
+    +pages.map(p=>'<img src="'+p+'"'+(dv.idDoc?' style="width:100%;object-fit:contain"':'')+'/>').join('')+'<scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},300);};</scr'+'ipt></body></html>');
   w.document.close();
 }
 
