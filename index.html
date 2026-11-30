@@ -8895,6 +8895,7 @@ function onboardNewTenant(pid,rid){
   const t=r.token||{};
   const existingCo=r.coTenants||t.coTenants||[];
   const secBal=Math.max(0,Number(t.securityDeposit||0)-Number(t.amount||0));
+  const _prevSec=r.token?(depositLedgerTotal(r,'security')+Math.max(depositLedgerTotal(r,'token'),Number(t.amount||0))):0;
   const coRows=existingCo.map((c,i)=>_coTenantRowH(i,c)).join('');
   if(existingCo.length)_coTenantCount=existingCo.length;
   openM('👤 Pre-book Tenant — '+p.name,`
@@ -8926,16 +8927,19 @@ function onboardNewTenant(pid,rid){
     <div><label class="flabel">Advance Rent Status</label>
       <input class="finput" id="nt_advst" value="${t.advanceRentStatus||'pending'}" readonly style="background:#F9FAFB;color:var(--muted);" /></div></div>
     <div class="frow"><div><label class="flabel">Security Deposit Total (₹)</label>
-      <input class="finput" type="number" id="nt_sec" value="${t.securityDeposit||''}"/></div>
+      <input class="finput" type="number" id="nt_sec" value="${t.securityDeposit||''}" oninput="_ntBal()"/></div>
     <div><label class="flabel">Security Balance to Collect</label>
-      <input class="finput" id="nt_secbal" readonly style="background:#F9FAFB;color:var(--muted);" 
+      <input class="finput" id="nt_secbal" data-prev="${_prevSec}" readonly style="background:#F9FAFB;color:var(--muted);" 
         value="${t.amount?'₹'+secBal.toLocaleString('en-IN')+' (₹'+Number(t.amount).toLocaleString('en-IN')+' token adj.)':''}"/></div></div>
     ${t.amount?`<div style="background:#D1FAE5;border:1px solid var(--green);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:10px;">
       ✅ Token of ₹${Number(t.amount).toLocaleString('en-IN')} auto-adjusted against security deposit</div>`:''}
     <div class="fsec">💰 Amount Received Today (optional)</div>
-    <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">If tenant is paying security and/or advance rent right now, enter it here — this gets logged with today's date so you can look it up later by month.</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">If the tenant is paying a token, security and/or advance rent right now, enter it here — it gets logged with the payment date so you can look it up later by month.</div>
+    <div class="frow1"><label class="flabel">🔑 Token Received Now (₹)</label>
+      <input class="finput" type="number" id="nt_tok_paid" value="" placeholder="0" oninput="_ntBal()"/>
+      <div style="font-size:11px;color:var(--muted);margin-top:3px;">Counts towards the security deposit — it is deducted from the security still to collect</div></div>
     <div class="frow"><div><label class="flabel">Security Received Now (₹)</label>
-      <input class="finput" type="number" id="nt_sec_paid" value="" placeholder="0"/></div>
+      <input class="finput" type="number" id="nt_sec_paid" value="" placeholder="0" oninput="_ntBal()"/></div>
     <div><label class="flabel">Advance Rent Received Now (₹)</label>
       <input class="finput" type="number" id="nt_adv_paid" value="" placeholder="0"/></div></div>
     <div class="frow"><div><label class="flabel">Payment Date</label>
@@ -8946,8 +8950,14 @@ function onboardNewTenant(pid,rid){
     ${refFieldH('nt_pay_ref','Cash')}`,
     `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail()">Cancel</button>
      <button class="btn btn-orange" onclick="saveNewTenant('${pid}','${rid}')">Save Pre-booking</button>`);
+  setTimeout(_ntBal,50);
 }
 
+function _ntBal(){
+  const g=id=>Number((document.getElementById(id)||{}).value||0), box=document.getElementById('nt_secbal'); if(!box)return;
+  const sec=g('nt_sec'), paid=Number(box.dataset.prev||0)+g('nt_tok_paid')+g('nt_sec_paid');
+  box.value=sec>0?(sec-paid>0?'₹'+(sec-paid).toLocaleString('en-IN')+' to collect':'✓ Fully covered'):(paid>0?'Enter the security total':'');
+}
 function saveNewTenant(pid,rid){
   const p=S.properties.find(x=>x.id===pid),r=((p&&p.rooms)||[]).find(x=>x.id===rid);
   if(!r||!p)return;
@@ -8960,7 +8970,7 @@ function saveNewTenant(pid,rid){
   if(!movein){toast('❌ Move-in date required');return;}
   if(sameOrBeforeToday(movein)&&!confirm('Move-in date '+fd(movein)+' is today or earlier — '+name+' will show as moved in (Occupied) straight away.\n\nOK = yes, already moved in\nCancel = go back and change the date'))return;
   let _ntRef='';
-  { const _pm=document.getElementById('nt_pay_mode').value||'Cash', _any=Number(document.getElementById('nt_sec_paid').value||0)+Number(document.getElementById('nt_adv_paid').value||0);
+  { const _pm=document.getElementById('nt_pay_mode').value||'Cash', _any=Number(document.getElementById('nt_sec_paid').value||0)+Number(document.getElementById('nt_adv_paid').value||0)+Number((document.getElementById('nt_tok_paid')||{}).value||0);
     if(_any>0){ _ntRef=refRead('nt_pay_ref',_pm); if(_ntRef===null)return; } }
   const tokenAmt=Number((r.token&&r.token.amount)||0);
   const secTotal=Number(document.getElementById('nt_sec').value||0);
@@ -8995,14 +9005,17 @@ function saveNewTenant(pid,rid){
   const payMode=document.getElementById('nt_pay_mode').value||'Cash';
   const secPaidNow=Number(document.getElementById('nt_sec_paid').value||0);
   const advPaidNow=Number(document.getElementById('nt_adv_paid').value||0);
+  const tokPaidNow=Number((document.getElementById('nt_tok_paid')||{}).value||0);
   const _ntRcv=payMode==='Cash'?((document.getElementById('nt_pay_rcv')||{}).value||''):'';
   const _ntX=Object.assign({},_ntRef?{ref:_ntRef}:{},_ntRcv?{receivedBy:_ntRcv,inCash:staffList().includes(_ntRcv)}:{});
   if(secPaidNow>0)addDepositEntry(r,'security',secPaidNow,payDate,payMode,'Collected at pre-booking',_ntX);
   if(advPaidNow>0)addDepositEntry(r,'advance',advPaidNow,payDate,payMode,'Collected at pre-booking',_ntX);
   if(tokenAmt>0&&!depositLedgerTotal(r,'token'))addDepositEntry(r,'token',tokenAmt,(r.token&&r.token.tokenDate)||today(),'Cash','Token amount');
+  if(tokPaidNow>0)addDepositEntry(r,'token',tokPaidNow,payDate,payMode,'Token — collected at pre-booking',_ntX);
+  _syncPrebookToken(r);                       // card shows the token logged; it counts towards security
   syncBalancesFromLedger(r);
   sched();closeM();renderRoomDetail();
-  toast('✅ New tenant '+name+' saved as pre-booked'+((secPaidNow||advPaidNow)?' — payment logged':''));
+  toast('✅ New tenant '+name+' saved as pre-booked'+((secPaidNow||advPaidNow||tokPaidNow)?' — payment logged':''));
 }
 function showNotices(){
   const notices=[];
