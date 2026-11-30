@@ -1011,6 +1011,18 @@ function remainingAdvanceBalance(r){
 // tenant stuck showing "Pre-booked" indefinitely until someone manually creates a lease.
 // Whether paperwork has been filed is a separate concern from whether they're actually
 // living there; the move-in date is the reliable signal for the latter.
+function _prebookLease(r,bk){
+  const nm=s=>String(s||'').toLowerCase().replace(/^(mr|mrs|ms|miss|dr)\.?\s+/,'').replace(/\s+/g,' ').trim(), n=nm(bk&&bk.name);
+  if(!r||!n)return null;
+  return (S.leases||[]).filter(l=>l.roomId===r.id&&!['renewed','closed'].includes(leaseState(l))&&nm(l.lesseeName)===n).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]||null;
+}
+// pre-booked tenant: the card's token amount always equals the token money logged in the deposit ledger
+function _syncPrebookToken(r){
+  if(!r||!r.token||(r.tenant&&tenantIsActive(r.tenant)))return;
+  const toks=(r.depositLedger||[]).filter(e=>e.kind==='token');
+  r.token.amount=toks.reduce((a,e)=>a+Number(e.amount||0),0);
+  if(toks.length)r.token.tokenDate=toks.map(e=>e.date).sort()[0];
+}
 function tenantAwaitingLease(r){return !!(r&&r.tenant&&r.tenant.name&&tenantTokenAmount(r.tenant)>0&&!tenantIsActive(r.tenant));}
 function roomBookingInfo(r){
   if(r&&r.token)return r.token;
@@ -3245,7 +3257,7 @@ function renderRoomDetail(){
     <div style="font-size:12px;color:var(--muted);">Token: <strong>${fm(bk.amount)}</strong> · Move-in: <strong>${fd(bk.moveInDate)}</strong></div>
     <div style="font-size:12px;color:var(--muted);margin-top:2px;">Advance rent: <strong>${bk.advanceRentStatus==='paid'?fm(bk.advanceRent||0):'Pending'}</strong> · Security balance: <strong>${bk.securityBalance!=null?fm(bk.securityBalance):'—'}</strong></div>
     ${bk.note?`<div style="font-size:12px;color:var(--muted);margin-top:2px;">${bk.note}</div>`:''}</div>
-    <div style="display:flex;gap:8px;"><button class="btn btn-red btn-sm" onclick="clearToken('${p.id}','${r.id}')">Remove</button><button class="btn btn-ghost btn-sm" onclick="openToken('${p.id}','${r.id}')">Edit</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">${status!=='occupied'?(()=>{ const lz=_prebookLease(r,bk); return `<button class="btn btn-purple btn-sm" onclick="openDepositEntry('${p.id}','${r.id}',null,'token','room')">💰 Receive token / security / advance</button>${lz?`<button class="btn btn-ghost btn-sm" onclick="openLeaseDeed('${lz.id}')">📄 View lease</button>`:isAdmin?`<button class="btn btn-ghost btn-sm" onclick="openLeaseDeed(null,'${p.id}','${r.id}')">📄 Create lease</button>`:''}`; })():''}<button class="btn btn-red btn-sm" onclick="clearToken('${p.id}','${r.id}')">Remove</button><button class="btn btn-ghost btn-sm" onclick="openToken('${p.id}','${r.id}')">Edit</button></div>
   </div>`:''}
   <div class="g2" style="margin-bottom:14px;">
     <div class="card">
@@ -3285,7 +3297,7 @@ function renderRoomDetail(){
     <div class="card" style="margin-bottom:14px;border-color:var(--purple-dim,#EDE9FE);">
       <div class="card-head">
         <div class="card-title" style="color:var(--purple,#7c3aed);">🔐 Security & Deposits</div>
-        <button class="btn btn-purple btn-sm" onclick="openDepositEntry('${p.id}','${r.id}')">+ Log Payment</button>
+        <button class="btn btn-purple btn-sm" onclick="openDepositEntry('${p.id}','${r.id}',null,null,'room')">+ Log Payment</button>
       </div>
       <div class="card-body">
         <div class="irow"><span class="irow-label">Security Collected</span><span class="irow-value" style="font-weight:700;color:var(--purple,#7c3aed);">${fm(secCollected)}${breakdownParts.length?` <span style="font-size:11px;color:var(--muted);font-weight:400;">(${breakdownParts.join(' + ')})</span>`:''}</span></div>
@@ -4911,17 +4923,19 @@ function billCardsViewH(sites,G){
 }
 function chBill(d){const[y,m]=billMo.split('-').map(Number);const dt=new Date(y,m-1+d);billMo=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');renderBilling();}
 
-function openDepositEntry(pid,rid,defaultMonth){
+let _depFrom='';
+function openDepositEntry(pid,rid,defaultMonth,kind,from){
   const p=S.properties.find(x=>x.id===pid),r=((p&&p.rooms)||[]).find(x=>x.id===rid);
   if(!r||!p)return;
-  const tn=(r.tenant&&r.tenant.name)||'Tenant';
+  _depFrom=from||'';
+  const tn=(r.tenant&&r.tenant.name)||(r.token&&r.token.name)||'Tenant';
   openM('🔐 Log Security / Token / Advance — '+tn,`
     <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Use this any time a tenant pays security, token, or advance rent outside of regular monthly rent — so it shows up in that month's billing and stays lookup-able later, even after the tenant vacates.</div>
     <div class="frow"><div><label class="flabel">Type *</label>
       <select class="fselect" id="dep_kind">
-        <option value="security">🔐 Security Deposit</option>
-        <option value="token">🔑 Token</option>
-        <option value="advance">💸 Advance Rent</option>
+        <option value="security" ${kind==='security'?'selected':''}>🔐 Security Deposit</option>
+        <option value="token" ${kind==='token'?'selected':''}>🔑 Token</option>
+        <option value="advance" ${kind==='advance'?'selected':''}>💸 Advance Rent</option>
       </select></div>
     <div><label class="flabel">Amount (₹) *</label>
       <input class="finput" type="number" id="dep_amt" placeholder="0"/></div></div>
@@ -4942,6 +4956,7 @@ function delDepositEntry(pid,rid,eid){
   if(!r||!r.depositLedger)return;
   if(!confirm('Delete this deposit entry? This cannot be undone.'))return;
   r.depositLedger=r.depositLedger.filter(e=>e.id!==eid);
+  _syncPrebookToken(r);
   syncBalancesFromLedger(r); _rebalance(r,_moveInMonth(r));
   sched();renderRoomDetail();
   toast('🗑 Deposit entry deleted');
@@ -4959,10 +4974,14 @@ function saveDepositEntry(pid,rid){
   const into=mode!=='Cash'?((document.getElementById('dep_into')||{}).value||''):'';
   const rcvBy=mode==='Cash'?((document.getElementById('dep_rcv')||{}).value||''):'';
   if(rcvBy&&!_cashLockOK(rcvBy,date))return;
+  // pre-booked tenant whose token was typed in the booking form but never logged: log that first so nothing is lost
+  const _pb=r.token&&!(r.tenant&&tenantIsActive(r.tenant));
+  if(_pb&&kind==='token'&&Number(r.token.amount||0)>0&&!depositLedgerTotal(r,'token'))addDepositEntry(r,'token',Number(r.token.amount),r.token.tokenDate||date,'Cash','Token amount');
   addDepositEntry(r,kind,amt,date,mode,notes,{...(ref?{ref}:{}),...(into?{into}:{}),...(rcvBy?{receivedBy:rcvBy,inCash:staffList().includes(rcvBy)}:{})});
+  if(_pb)_syncPrebookToken(r);
   syncBalancesFromLedger(r); _rebalance(r,_moveInMonth(r));
-  sched();closeM();renderBilling();
-  actLog('Deposit logged — '+kind+' ₹'+amt.toLocaleString('en-IN')+' for '+((r.tenant&&r.tenant.name)||'tenant'));
+  sched();closeM(); if(_depFrom==='room'&&vRoom===rid){ renderRoomDetail(); } else renderBilling(); _depFrom='';
+  actLog('Deposit logged — '+kind+' ₹'+amt.toLocaleString('en-IN')+' for '+((r.tenant&&r.tenant.name)||(r.token&&r.token.name)||'tenant'));
   toast('✅ Logged '+fm(amt)+' as '+kind);
 }
 function openApplyAdvance(pid,rid,defaultMonth){
@@ -8819,7 +8838,7 @@ function confirmVacating(pid,rid){
         </div>`:''}
         <p style="font-size:13px;color:var(--ink2);">Would you like to add the new tenant now?</p>
       </div>`,
-      `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail();renderDash();">No — Leave ${hasToken?'Pre-booked':'Vacant'}</button>
+      `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail();">No — Leave ${hasToken?'Pre-booked':'Vacant'}</button>
        <button class="btn btn-orange" onclick="closeM();onboardNewTenant('${pid}','${rid}');">Yes — Add New Tenant →</button>`);
   },300);
 }
@@ -8925,7 +8944,7 @@ function onboardNewTenant(pid,rid){
       <select class="fselect" id="nt_pay_mode" onchange="refModeChange('nt_pay_ref',this.value);{const c=document.getElementById('nt_rcvW');if(c)c.style.display=this.value==='Cash'?'block':'none';}"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div></div>
       <div class="frow1" id="nt_rcvW"><label class="flabel">Cash received by</label><select class="fselect" id="nt_pay_rcv">${['KD Taneja',...staffList()].map(w=>`<option>${w}</option>`).join('')}</select><div style="font-size:11px;color:var(--muted);margin-top:3px;">If ${staffList().join(' / ')} receives it, it's added to their cash in Cash &amp; Exp.</div></div>
     ${refFieldH('nt_pay_ref','Cash')}`,
-    `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail();renderDash()">Cancel</button>
+    `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail()">Cancel</button>
      <button class="btn btn-orange" onclick="saveNewTenant('${pid}','${rid}')">Save Pre-booking</button>`);
 }
 
@@ -8981,7 +9000,7 @@ function saveNewTenant(pid,rid){
   if(advPaidNow>0)addDepositEntry(r,'advance',advPaidNow,payDate,payMode,'Collected at pre-booking',_ntX);
   if(tokenAmt>0&&!depositLedgerTotal(r,'token'))addDepositEntry(r,'token',tokenAmt,(r.token&&r.token.tokenDate)||today(),'Cash','Token amount');
   syncBalancesFromLedger(r);
-  sched();closeM();renderRoomDetail();renderDash();
+  sched();closeM();renderRoomDetail();
   toast('✅ New tenant '+name+' saved as pre-booked'+((secPaidNow||advPaidNow)?' — payment logged':''));
 }
 function showNotices(){
@@ -9032,7 +9051,7 @@ function openToken(pid,rid){
       <input class="finput" id="tkAddr" value="${t.address||''}" placeholder="Full permanent address"/></div>
     <div class="fsec">Token & Financial Details</div>
     <div class="frow"><div><label class="flabel">Token Amount (₹) *</label>
-      <input class="finput" type="number" id="tkA" value="${t.amount||''}" placeholder="e.g. 5000"/></div>
+      <input class="finput" type="number" id="tkA" value="${t.amount||''}" placeholder="e.g. 5000" ${depositLedgerTotal(r,'token')>0?'readonly style="background:#F9FAFB;color:var(--muted);"':''}/>${depositLedgerTotal(r,'token')>0?'<div style="font-size:11px;color:var(--muted);margin-top:3px;">From the logged token payment(s) — add more with 💰 Receive token</div>':''}</div>
     <div><label class="flabel">Token Date *</label>
       <input class="finput" type="date" id="tkDate" value="${t.tokenDate||today()}"/></div></div>
     <div class="frow"><div><label class="flabel">Expected Move-in *</label>
@@ -9076,6 +9095,7 @@ function saveToken(pid,rid){
   if(!a){toast('❌ Token amount required');return;}
   if(!m){toast('❌ Move-in date required');return;}
   r.token={
+    ...(r.token||{}),          // keep co-tenants, documents etc. from the pre-booking
     name:n,
     phone:document.getElementById('tkP').value,
     aadhaar:document.getElementById('tkAadh').value,
@@ -9093,7 +9113,7 @@ function saveToken(pid,rid){
     note:document.getElementById('tkNote').value,
     createdAt:today()
   };
-  sched();closeM();renderRoomDetail();renderDash();
+  sched();closeM();renderRoomDetail();
   toast('🔑 Token booking saved — full details captured');
 }
 function clearToken(pid,rid){
