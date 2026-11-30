@@ -3171,7 +3171,7 @@ function _roomTiles(p,r,ht,dc){
   if(ht||r.token)L.push(T('gr','💬','WhatsApp',`openWaMenu(${a})`));
   L.push(T(dc.missingRequired>0?'rd':'gr','📎',dc.missingRequired>0?'Docs ⚠️':'Docs ✓',`openDocs(${a})`));
   const nt=r.notice&&!r.notice.cleared; L.push(T(nt?'rd':'gh','📢',nt?'Notice ⚠️':'Notice',`openNotice(${a})`));
-  L.push(T(r.token?'pu':'gh','🔑',r.token?'Token ✓':'Token',`openToken(${a})`));
+  L.push(T(r.token?'pu':'gh','🔑',r.token?'Token ✓':'Token',`openTokenTile(${a})`));
   L.push(T('gh','✏️','Edit',`editRoom(${a})`));
   const last=ht?T('rd','🚪','Vacate',`startVacating(${a})`):T('gr','👤','Add tenant',`onboardNewTenant(${a})`);
   while((L.length+1)%4)L.push('<span class="tl ghost-slot"></span>');
@@ -8918,7 +8918,7 @@ function onboardNewTenant(pid,rid){
     <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">Add details for anyone sharing this room. Billing stays with primary tenant.</div>
     <div class="fsec">Tenancy Details</div>
     <div class="frow"><div><label class="flabel">Move-in Date *</label>
-      <input class="finput" type="date" id="nt_movein" value="${t.moveInDate||today()}"/></div>
+      <input class="finput" type="date" id="nt_movein" value="${t.moveInDate||''}"/><div style="font-size:11px;color:var(--muted);margin-top:3px;">The tenant shows as moved in (Occupied) from this date</div></div>
     <div><label class="flabel">Monthly Rent (₹) *</label>
       <input class="finput" type="number" id="nt_rent" value="${t.agreedRent||r.rent||''}"/></div></div>
     <div class="frow"><div><label class="flabel">Advance Rent (₹)</label>
@@ -8958,6 +8958,7 @@ function saveNewTenant(pid,rid){
   if(!name){toast('❌ Tenant name required');return;}
   if(!rent){toast('❌ Monthly rent required');return;}
   if(!movein){toast('❌ Move-in date required');return;}
+  if(sameOrBeforeToday(movein)&&!confirm('Move-in date '+fd(movein)+' is today or earlier — '+name+' will show as moved in (Occupied) straight away.\n\nOK = yes, already moved in\nCancel = go back and change the date'))return;
   let _ntRef='';
   { const _pm=document.getElementById('nt_pay_mode').value||'Cash', _any=Number(document.getElementById('nt_sec_paid').value||0)+Number(document.getElementById('nt_adv_paid').value||0);
     if(_any>0){ _ntRef=refRead('nt_pay_ref',_pm); if(_ntRef===null)return; } }
@@ -9032,6 +9033,20 @@ function showNotices(){
 }
 
 // ── TOKEN BOOKING (Change 7) ──
+// 🔑 tile: a room with a tenant (or a booking) asks WHOSE token — the person already added, or a new person
+function openTokenTile(pid,rid){
+  const p=S.properties.find(x=>x.id===pid),r=((p&&p.rooms)||[]).find(x=>x.id===rid); if(!p||!r)return;
+  const cur=r.tenant&&r.tenant.name?r.tenant:null, bk=r.token||null;
+  if(!cur&&!bk){ openToken(pid,rid); return; }
+  const E=s=>_escHtml(String(s||'')), btn=(cls,html,fn)=>`<button class="btn ${cls}" style="width:100%;justify-content:flex-start;text-align:left;margin-bottom:8px;white-space:normal;" onclick="closeM();${fn}">${html}</button>`;
+  const nothingYet=!(r.depositLedger||[]).length;
+  let h='';
+  if(cur)h+=btn('btn-purple',`💰 Receive token / security / advance from <strong>${E(cur.name)}</strong>${tenantIsActive(cur)?'':' (moving in '+fd(cur.activeFrom||cur.moveInDate)+')'}`,`openDepositEntry('${pid}','${rid}',null,'${nothingYet?'token':'security'}','room')`);
+  if(bk&&!cur)h+=btn('btn-purple',`💰 Receive token / security / advance from <strong>${E(bk.name)}</strong> (pre-booked)`,`openDepositEntry('${pid}','${rid}',null,'token','room')`);
+  if(bk)h+=btn('btn-ghost',`✏️ Edit booking — <strong>${E(bk.name)}</strong>${cur?' (next tenant, moving in '+fd(bk.moveInDate)+')':''}`,`openToken('${pid}','${rid}')`);
+  else h+=btn('btn-ghost',`🔑 Book next tenant (a new person)`,`openToken('${pid}','${rid}')`);
+  openM('🔑 Token — '+E(r.type+(r.unitNo?' #'+r.unitNo:'')),`<div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Whose token is this?</div>${h}`,`<button class="btn btn-ghost" onclick="closeM()">Cancel</button>`);
+}
 function openToken(pid,rid){
   const r=((S.properties.find(x=>x.id===pid)||{}).rooms||[]).find(x=>x.id===rid);
   const t=r.token||{};
@@ -9073,6 +9088,7 @@ function openToken(pid,rid){
      <button class="btn btn-orange" onclick="saveToken('${pid}','${rid}')">Save Token</button>`);
   // Auto-calc security balance
   const calcBal=()=>{
+    if(!document.getElementById('tkSec')||!document.getElementById('tkA')||!document.getElementById('tkSecBal'))return;   // form already closed
     const sec=Number(document.getElementById('tkSec').value||0);
     const amt=Number(document.getElementById('tkA').value||0);
     const bal=Math.max(0,sec-amt);
