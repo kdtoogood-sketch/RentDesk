@@ -1165,9 +1165,19 @@ function workDateNavHTML(){
   return`<div class="work-date-nav"><button class="work-nav-btn" onclick="shiftWorkDate(-1)">&#8592;</button><div class="work-nav-date"><div class="work-nav-main">${isToday?'Today':d.toLocaleDateString('en-IN',{weekday:'long'})}</div><div class="work-nav-sub">${d.toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}</div></div><button class="work-nav-btn" onclick="shiftWorkDate(1)">&#8594;</button><button class="work-today-btn" onclick="goWorkToday()">Today</button></div>`;
 }
 function toast(msg,dur=2600){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur);}
-function openM(ti,bo,fo=''){document.getElementById('mTitle').textContent=ti;document.getElementById('mBody').innerHTML=bo;document.getElementById('mFoot').innerHTML=fo;document.getElementById('ov').classList.add('open');}
-function closeM(){const o=document.getElementById('ov');o.classList.remove('open');o.style.zIndex='';}
-function ovClick(e){if(e.target.id==='ov')closeM();}
+function openM(ti,bo,fo=''){delete document.getElementById('ov').dataset.keep;document.getElementById('mTitle').textContent=ti;document.getElementById('mBody').innerHTML=bo;document.getElementById('mFoot').innerHTML=fo;document.getElementById('ov').classList.add('open');}
+function closeM(){const o=document.getElementById('ov');o.classList.remove('open');o.style.zIndex='';delete o.dataset.keep;}
+function ovClick(e){if(e.target.id!=='ov')return; const o=e.target; if(o.dataset.keep){ toast('ℹ️ Tap Save to keep, or ✕ / Cancel to close without saving'); return; } closeM();}
+// show a problem INSIDE the open form: red box above the buttons, the field outlined and scrolled into view
+function _formErr(fieldId,msg){
+  const el=fieldId&&document.getElementById(fieldId);
+  if(el){ el.style.borderColor='var(--red)'; el.style.boxShadow='0 0 0 3px rgba(220,38,38,.15)'; try{ el.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} setTimeout(()=>{ try{el.focus();}catch(e){} },250);
+    el.addEventListener('input',function f(){ el.style.borderColor=''; el.style.boxShadow=''; const b=document.getElementById('mErr'); if(b)b.remove(); el.removeEventListener('input',f); }); }
+  const foot=document.getElementById('mFoot'); if(foot){ let b=document.getElementById('mErr'); if(!b){ b=document.createElement('div'); b.id='mErr'; foot.prepend(b); }
+    b.style.cssText='flex-basis:100%;width:100%;background:var(--red-dim,#FEE2E2);border:1.5px solid var(--red,#DC2626);color:var(--red,#B91C1C);border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:8px;';
+    b.textContent='⚠️ Not saved yet — '+msg; }
+  toast('❌ '+msg,4500);
+}
 // docCompleteness → see TENANT DOCUMENTS (v2)
 
 
@@ -8950,6 +8960,7 @@ function onboardNewTenant(pid,rid){
     ${refFieldH('nt_pay_ref','Cash')}`,
     `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail()">Cancel</button>
      <button class="btn btn-orange" onclick="saveNewTenant('${pid}','${rid}')">Save Pre-booking</button>`);
+  document.getElementById('ov').dataset.keep='1';
   setTimeout(_ntBal,50);
 }
 
@@ -8965,13 +8976,13 @@ function saveNewTenant(pid,rid){
   const phone=(document.getElementById('nt_phone').value||'').trim();
   const rent=document.getElementById('nt_rent').value;
   const movein=document.getElementById('nt_movein').value;
-  if(!name){toast('❌ Tenant name required');return;}
-  if(!rent){toast('❌ Monthly rent required');return;}
-  if(!movein){toast('❌ Move-in date required');return;}
-  if(sameOrBeforeToday(movein)&&!confirm('Move-in date '+fd(movein)+' is today or earlier — '+name+' will show as moved in (Occupied) straight away.\n\nOK = yes, already moved in\nCancel = go back and change the date'))return;
+  if(!name){_formErr('nt_name','Enter the tenant\'s name');return;}
+  if(!rent){_formErr('nt_rent','Enter the monthly rent');return;}
+  if(!movein){_formErr('nt_movein','Choose the move-in date (the day the tenant moves in)');return;}
+  if(sameOrBeforeToday(movein)&&!confirm('Move-in date '+fd(movein)+' is today or earlier — '+name+' will show as moved in (Occupied) straight away.\n\nOK = yes, already moved in\nCancel = go back and change the date')){_formErr('nt_movein','Change the move-in date to the day the tenant moves in, then tap Save Pre-booking');return;}
   let _ntRef='';
   { const _pm=document.getElementById('nt_pay_mode').value||'Cash', _any=Number(document.getElementById('nt_sec_paid').value||0)+Number(document.getElementById('nt_adv_paid').value||0)+Number((document.getElementById('nt_tok_paid')||{}).value||0);
-    if(_any>0){ _ntRef=refRead('nt_pay_ref',_pm); if(_ntRef===null)return; } }
+    if(_any>0){ _ntRef=refRead('nt_pay_ref',_pm); if(_ntRef===null){ _formErr('nt_pay_ref',(document.getElementById('nt_pay_ref')||{}).value?'Check the '+refLabel(_pm)+', then tap Save Pre-booking again':'Enter the '+refLabel(_pm)+' for this '+_pm+' payment, then tap Save Pre-booking'); return; } } }
   const tokenAmt=Number((r.token&&r.token.amount)||0);
   const secTotal=Number(document.getElementById('nt_sec').value||0);
   const secBal=Math.max(0,secTotal-tokenAmt);
@@ -8995,6 +9006,7 @@ function saveNewTenant(pid,rid){
   };
   r.coTenants=_collectCoTenants();
   r.rent=Number(rent);
+  { const ten=(r.lease&&r.lease.tenure)||'11'; r.lease={...(r.lease||{}),startDate:movein,endDate:_addMonthsEnd(movein,ten),tenure:ten,noticeServed:'no'}; }
   r.balance=0;
   r.payments=[];
   r.electricityReadings=[];
@@ -9099,6 +9111,7 @@ function openToken(pid,rid){
     `<button class="btn btn-ghost" onclick="closeM()">Cancel</button>
      ${r.token?`<button class="btn btn-red btn-sm" onclick="clearToken('${pid}','${rid}')">Remove Token</button>`:''}
      <button class="btn btn-orange" onclick="saveToken('${pid}','${rid}')">Save Token</button>`);
+  document.getElementById('ov').dataset.keep='1';
   // Auto-calc security balance
   const calcBal=()=>{
     if(!document.getElementById('tkSec')||!document.getElementById('tkA')||!document.getElementById('tkSecBal'))return;   // form already closed
@@ -9120,9 +9133,9 @@ function saveToken(pid,rid){
   const n=(document.getElementById('tkN').value||'').trim();
   const a=document.getElementById('tkA').value;
   const m=document.getElementById('tkM').value;
-  if(!n){toast('❌ Tenant name required');return;}
-  if(!a){toast('❌ Token amount required');return;}
-  if(!m){toast('❌ Move-in date required');return;}
+  if(!n){_formErr('tkN','Enter the tenant\'s name');return;}
+  if(!a){_formErr('tkA','Enter the token amount');return;}
+  if(!m){_formErr('tkM','Choose the expected move-in date');return;}
   r.token={
     ...(r.token||{}),          // keep co-tenants, documents etc. from the pre-booking
     name:n,
@@ -9142,6 +9155,7 @@ function saveToken(pid,rid){
     note:document.getElementById('tkNote').value,
     createdAt:today()
   };
+  if(!(r.tenant&&r.tenant.name)){ const ten=(r.lease&&r.lease.tenure)||'11'; r.lease={...(r.lease||{}),startDate:m,endDate:_addMonthsEnd(m,ten),tenure:ten,noticeServed:'no'}; }
   sched();closeM();renderRoomDetail();
   toast('🔑 Token booking saved — full details captured');
 }
