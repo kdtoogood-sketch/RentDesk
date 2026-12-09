@@ -3116,6 +3116,7 @@ function roomFormH(r={}){
   <div class="frow"><div><label class="flabel">Aadhaar No</label><input class="finput" id="tAd" value="${(r.tenant&&r.tenant.aadhaar)||''}" placeholder="XXXX XXXX XXXX"/></div><div><label class="flabel">PAN No</label><input class="finput" id="tPn" value="${(r.tenant&&r.tenant.pan)||''}" placeholder="ABCDE1234F"/></div></div>
   <div class="frow"><div><label class="flabel">Relation</label><select class="fselect" id="tRel">${['S/O','D/O','W/O','C/O'].map(v=>`<option ${((r.tenant&&r.tenant.relation)||'S/O')===v?'selected':''}>${v}</option>`).join('')}</select></div><div><label class="flabel">Father / Husband Name</label><input class="finput" id="tFa" value="${(r.tenant&&(r.tenant.fatherName||r.tenant.father))||''}" placeholder="e.g. Sh. Ramesh Kumar"/></div></div>
   <div class="frow"><div><label class="flabel">Office / Company</label><input class="finput" id="tO" value="${(r.tenant&&r.tenant.office)||''}" placeholder="Where tenant works"/></div><div><label class="flabel">Date of birth 🎂</label><input class="finput" id="tDob" type="date" value="${(r.tenant&&r.tenant.dob)||''}"/></div></div>
+  ${r.tenant&&r.tenant.name?`<div class="frow"><div><label class="flabel">Move-in date</label><input class="finput" id="tMi" type="date" data-old="${(r.tenant.activeFrom||r.tenant.moveInDate)||''}" data-oldls="${(r.lease&&r.lease.startDate)||''}" value="${(r.tenant.activeFrom||r.tenant.moveInDate)||''}"/><div style="font-size:11px;color:var(--muted);margin-top:3px;">Rent (pro-rata in the first month) is counted from this date</div></div><div></div></div>`:''}
   <div class="fsec" style="display:flex;justify-content:space-between;align-items:center;"><span>Co-tenants / Sharers</span><button class="btn btn-ghost btn-xs" type="button" onclick="addCoTenantRow()">+ Add Person</button></div>
   <div id="co_tenants_wrap">${(()=>{_coTenantCount=0;const co=r.coTenants||[];if(co.length)_coTenantCount=co.length;return co.map((c,i)=>_coTenantRowH(i,c)).join('');})()}</div>
   <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">Additional people sharing this room. Billing stays with primary tenant.</div>
@@ -3135,6 +3136,13 @@ function collectRoom(ex={}){
     rent:document.getElementById('rR').value,security:document.getElementById('rS').value,
     notes:document.getElementById('rNt').value.trim(),
     tenant:tName?{...(existingTenant||{}),...(document.getElementById('tFa')?{fatherName:document.getElementById('tFa').value.trim(),relation:(document.getElementById('tRel')||{}).value||'S/O'}:{}),name:tName,phone:document.getElementById('tP').value.trim(),address:document.getElementById('tA').value.trim(),aadhaar:document.getElementById('tAd').value.trim(),pan:document.getElementById('tPn').value.trim(),dob:(document.getElementById('tDob')||{}).value||((existingTenant&&existingTenant.dob)||''),office:document.getElementById('tO').value.trim(),advanceRent:Number(advRentVal||0)}:((existingTenant&&existingTenant.name)?existingTenant:null),
+    ...(()=>{ // tenant's move-in date (what billing counts rent from)
+      const mi=document.getElementById('tMi'); if(!tName||!mi||!existingTenant)return {};
+      let v=mi.value; const ls=(document.getElementById('lS')||{}).value||'';
+      // only the lease Start Date was changed, and the move-in used to be that same date → move-in follows it
+      if(v===mi.dataset.old&&mi.dataset.old&&mi.dataset.old===mi.dataset.oldls&&ls&&ls!==mi.dataset.oldls)v=ls;
+      return v&&v!==(existingTenant.activeFrom||existingTenant.moveInDate)?{_mi:v}:{};
+    })(),
     coTenants:_collectCoTenants(),
     token:ex.token||null,
     lease:{startDate:document.getElementById('lS').value,endDate:document.getElementById('lE').value,tenure:document.getElementById('lTen').value,lockIn:document.getElementById('lLock').value,escalation:document.getElementById('lEc').value,noticePeriod:document.getElementById('lN').value,noticeServed:document.getElementById('lNS').value}
@@ -3401,6 +3409,7 @@ function updRoom(pid,rid){
     return;
   }
   p.rooms[idx]=collectRoom(p.rooms[idx]);
+  { const rr=p.rooms[idx]; if(rr._mi){ if(rr.tenant){ const old=rr.tenant.activeFrom||rr.tenant.moveInDate; rr.tenant={...rr.tenant,moveInDate:rr._mi,activeFrom:rr._mi}; actLog('Move-in date changed — '+rr.tenant.name+': '+fd(old)+' → '+fd(rr._mi)); } delete rr._mi; } }
   // Clear the cached balance history — editing security or move-in date can change
   // what any given month's due amount should be, and a stale cached figure from before the
   // edit would otherwise keep showing indefinitely (getCarryIn trusts the cache first and
