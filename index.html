@@ -2027,6 +2027,10 @@ function bankItems(){
   return out.sort((a,b)=>ai(a.x.into)-ai(b.x.into)||(a.x.date||'').localeCompare(b.x.date||''));
 }
 function _bankFind(pid,rid,kind,id){ const p=S.properties.find(x=>x.id===pid), r=((p&&p.rooms)||[]).find(x=>x.id===rid); if(!r)return null; return (kind==='dep'?(r.depositLedger||[]):(r.payments||[])).find(x=>x.id===id)||null; }
+function bankSetInto(pid,rid,kind,id,v){
+  const x=_bankFind(pid,rid,kind,id); if(!x||!v)return;
+  x.into=v; sched(); actLog('Paid-into account marked — '+v+' · '+fm(x.amount)+' '+fd(x.date)); toast('🏦 Marked: '+v); renderTab();
+}
 function bankTick(pid,rid,kind,id){
   const x=_bankFind(pid,rid,kind,id); if(!x)return;
   x.bankOk={on:today(),by:user}; delete x.bankFlag;
@@ -2239,6 +2243,7 @@ function dashBankCheckH(){
       <div style="min-width:0;flex:1;"><div style="display:flex;justify-content:space-between;gap:8px;"><span style="font-weight:700;font-size:14px;color:var(--ink);">${_escHtml(i.who||'—')}</span><span style="font-weight:800;font-size:15px;color:var(--ink);white-space:nowrap;">${fm(x.amount)}</span></div>
         <div style="font-size:12px;color:var(--ink2);">${_escHtml(i.p.name)} · ${_escHtml(i.r.type+(i.r.unitNo?' #'+i.r.unitNo:''))} · ${_escHtml(i.what)}</div>
         <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${fd(x.date)} · ${_escHtml(x.mode||'')}${x.ref?' · <b style="color:var(--ink);">Ref '+_escHtml(x.ref)+'</b>':' · <span style="color:var(--red);">no ref</span>'}${x.notes?' · '+_escHtml(x.notes):''}</div>
+        <div style="margin-top:4px;" onclick="event.stopPropagation()">${x.into?`<span style="display:inline-block;font-size:11.5px;font-weight:700;color:#1E40AF;background:#E6EFFE;border-radius:6px;padding:2px 8px;">🏦 ${_escHtml(x.into)}</span>`:`<select class="fselect" style="width:auto;padding:3px 8px;font-size:12px;height:auto;border-color:#F59E0B;color:#B45309;font-weight:700;" onchange="bankSetInto(${args},this.value)"><option value="">🏦 Which account? — tap to mark</option>${BANK_INTO.map(o=>`<option>${o}</option>`).join('')}</select>`}</div>
         ${x.bankFlag?`<div style="font-size:11.5px;color:var(--red);font-weight:700;margin-top:3px;">✗ Marked NOT received on ${fd(x.bankFlag.on)} — follow up</div>`:''}</div>
       <div style="display:flex;gap:6px;">
         <button class="btn btn-green btn-sm" onclick="bankTick(${args})">✓ Received</button>
@@ -5269,7 +5274,8 @@ async function ocrRead(file){
   const img=await _ocrPrep(file);
   const w=await _ocrWorker();
   const r=await w.recognize(img);
-  return ocrParse(r&&r.data&&r.data.text||'');
+  const t=r&&r.data&&r.data.text||'';
+  return {...ocrParse(t),text:t};
 }
 // Fill a form from a screenshot. ids: {amt, ref, date, note, status}. Only empty boxes are filled.
 async function ocrFill(file,ids,todayStr){
@@ -5293,6 +5299,9 @@ async function ocrFill(file,ids,todayStr){
     else if(Math.abs(cur-r.amount)>0.5) warn.push('screenshot says ₹'+r.amount.toLocaleString('en-IN')+', you entered ₹'+cur.toLocaleString('en-IN'));
   }
   if(r.date&&dt&&(!dt.value||dt.value===todayStr)&&r.date<=todayStr&&r.date!==dt.value){ dt.value=r.date; dt.dispatchEvent(new Event('change',{bubbles:true})); mark(dt); const d=new Date(r.date+'T00:00:00'); got.push(d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})); }
+  // which of KD's accounts received it — only when exactly one of the two names is on the screenshot
+  { const ia=$o(ids.into); if(ia&&!ia.value&&r.text){ const g=/gurbani/i.test(r.text), k=/kanwar|\bhuf\b/i.test(r.text);
+      if(g!==k){ const v=g?'Gurbani Kaur account':'Kanwar HUF account'; if([...ia.options].some(o=>o.value===v||o.text===v)){ ia.value=v; mark(ia); got.push('🏦 '+v); } } } }
   const payer=r.upi;   // only when the screenshot marks it as From / Debited from / Paid by
   if(payer&&note&&!String(note.value).toLowerCase().includes(payer)){ note.value=(note.value?note.value.trim()+' · ':'')+'UPI '+payer; mark(note); got.push('UPI '+payer); }
   if(!got.length&&!warn.length){ say('Nothing readable found on the screenshot — fill the boxes yourself.','var(--muted)'); return r; }
@@ -5320,8 +5329,8 @@ async function pfPick(inp){
   const pv=document.getElementById('pfPrev'); if(pv)pv.innerHTML=`<img class="pf-img" src="${d}"><a class="pf-rm" onclick="pfRemove()">Remove</a>`;
   if(lbl)lbl.textContent='📷 Change photo';
   // read the screenshot and fill the empty boxes of whichever form is open
-  const F=[['pyA','pyRef','pyD','pyNote'],['epyA','epyRef','epyD','epyNote'],['cbA','cbRef','cbD','cbN'],['ea_0','eOwnRef','eMo',null]].find(x=>document.getElementById(x[0]));
-  if(F)ocrFill(f,{amt:F[0],ref:F[1],date:F[2],note:F[3],status:'ocrSt'},today());
+  const F=[['pyA','pyRef','pyD','pyNote','pyInto'],['epyA','epyRef','epyD','epyNote','epyInto'],['cbA','cbRef','cbD','cbN'],['ea_0','eOwnRef','eMo',null]].find(x=>document.getElementById(x[0]));
+  if(F)ocrFill(f,{amt:F[0],ref:F[1],date:F[2],note:F[3],into:F[4],status:'ocrSt'},today());
 }
 function pfRemove(){
   _pf.data=null; _pf.meta=null; _pf.del=true;
@@ -7505,7 +7514,7 @@ function editPayment(pid, rid, payId){
     </div>
     <div class="frow">
       <div><label class="flabel">Payment Mode</label>
-        <select class="fselect" id="epyMd" onchange="document.getElementById('epyRcvW').style.display=this.value==='Cash'?'block':'none';refModeChange('epyRef',this.value)">
+        <select class="fselect" id="epyMd" onchange="document.getElementById('epyRcvW').style.display=this.value==='Cash'?'block':'none';{const w=document.getElementById('epyIntoW');if(w)w.style.display=(this.value==='Cash'||this.value==='Salary adjustment')?'none':'block';}refModeChange('epyRef',this.value)">
           <option ${py.mode==='Bank Transfer'?'selected':''}>Bank Transfer</option>
           <option ${py.mode==='UPI'?'selected':''}>UPI</option>
           <option ${py.mode==='Cash'?'selected':''}>Cash</option>
@@ -7516,6 +7525,7 @@ function editPayment(pid, rid, payId){
       <div><label class="flabel">Date</label><input class="finput" id="epyD" type="date" value="${py.date}"/></div>
     </div>
     ${refFieldH('epyRef',py.mode,py.ref)}
+    ${bankOn(p)?`<div class="frow1" id="epyIntoW" style="display:${py.mode==='Cash'||py.mode==='Salary adjustment'?'none':'block'};"><label class="flabel">Paid into</label><select class="fselect" id="epyInto"><option value="">Not sure</option>${BANK_INTO.map(o=>`<option ${py.into===o?'selected':''}>${o}</option>`).join('')}</select></div>`:''}
     ${proofFieldH(py.proof)}
     <div class="frow1" id="epyRcvW" style="display:${py.mode==='Cash'?'block':'none'};"><label class="flabel">Cash received by</label><select class="fselect" id="epyRcv">${['',...staffList(),'KD Taneja'].map(o=>`<option value="${o}" ${(py.receivedBy||'')===o?'selected':''}>${o||'— not set —'}</option>`).join('')}</select></div>
     <div class="frow1"><label class="flabel">Notes</label><input class="finput" id="epyNote" value="${py.notes||''}" placeholder="Optional"/></div>`,
@@ -7541,6 +7551,7 @@ function saveEditPayment(pid, rid, payId){
   py.mode=document.getElementById('epyMd').value;
   py.date=document.getElementById('epyD').value;
   py.notes=document.getElementById('epyNote').value;
+  { const ei=document.getElementById('epyInto'); if(ei){ if(py.mode!=='Cash'&&py.mode!=='Salary adjustment'&&ei.value)py.into=ei.value; else if(py.mode==='Cash'||py.mode==='Salary adjustment'||!ei.value)delete py.into; } }
   pfApply(py,{pid,date:py.date,what:'Rent '+((r.tenant&&r.tenant.name)||r.type)+' '+py.month,amount:py.amount});
   if(py.mode==='Cash'){ const _rv=(document.getElementById('epyRcv')||{}).value; if(_rv)py.receivedBy=_rv; else delete py.receivedBy; } else delete py.receivedBy;
   { const ch=[]; if(Number(_was.amount)!==Number(py.amount))ch.push(fm(_was.amount)+' → '+fm(py.amount)); if(_was.month!==py.month)ch.push(ml(_was.month)+' → '+ml(py.month)); if(_was.mode!==py.mode)ch.push(_was.mode+' → '+py.mode); if(_was.date!==py.date)ch.push('date '+fd(_was.date)+' → '+fd(py.date)); if((_was.rcv||'')!==(py.receivedBy||''))ch.push('received by '+(_was.rcv||'—')+' → '+(py.receivedBy||'—'));
