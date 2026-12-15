@@ -100,6 +100,30 @@ button{cursor:pointer;}
 .tc-head .df-chev{display:none;}
 .tc-red{--tc:var(--red);--tcd:#FEE2E2;--tct:#B91C1C;}.tc-amb{--tc:var(--amber);--tcd:rgba(245,158,11,.14);--tct:#B45309;}
 .tc-blue{--tc:var(--blue);--tcd:rgba(59,130,246,.12);--tct:#1D4ED8;}.tc-grn{--tc:var(--green);--tcd:rgba(16,185,129,.12);--tct:#047857;}
+/* Home hero, counters, quick actions, 7-day strip, site bars */
+.hero{background:var(--orange);border-radius:18px;padding:16px;color:#fff;}
+.hero .hring{width:86px;height:86px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;}
+.hero .hring>div{width:68px;height:68px;border-radius:50%;background:var(--orange);display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.hero .hring b{font-size:20px;font-weight:800;line-height:1;}.hero .hring span{font-size:10px;font-weight:600;opacity:.9;}
+.hero .hchips{display:flex;gap:6px;margin-top:12px;}
+.hero .hchips>div{flex:1;min-width:0;background:rgba(255,255,255,.18);border-radius:10px;padding:6px 8px;cursor:pointer;}
+.hero .hchips small{display:block;font-size:10px;font-weight:700;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.hero .hchips b{display:block;font-size:13px;font-weight:800;white-space:nowrap;}
+.hcnt{display:flex;gap:8px;margin:12px 0 0;}
+.hcnt>div{flex:1;border-radius:12px;padding:8px 10px;cursor:pointer;background:#fff;}
+.hcnt b{display:block;font-size:20px;font-weight:800;line-height:1.1;}.hcnt span{font-size:11px;font-weight:700;}
+.qact{display:flex;gap:8px;margin:10px 0 0;}
+.qact>button{flex:1;min-width:0;background:#fff;border:none;border-radius:12px;box-shadow:var(--shadow);padding:9px 2px;text-align:center;font-family:inherit;}
+.qact>button span{display:block;font-size:20px;line-height:1.2;}.qact>button small{display:block;font-size:10.5px;font-weight:700;color:var(--ink2);margin-top:2px;}
+.wk{display:flex;gap:5px;}
+.wk>div{flex:1;text-align:center;padding:7px 0;border-radius:10px;background:#fff;box-shadow:var(--shadow);cursor:pointer;}
+.wk>div.tdy{background:var(--orange);color:#fff;}
+.wk small{display:block;font-size:10px;font-weight:700;opacity:.8;}.wk b{display:block;font-size:15px;font-weight:800;}
+.wk i{display:flex;justify-content:center;gap:2px;height:8px;margin-top:2px;}.wk i>span{width:6px;height:6px;border-radius:50%;}
+.sbar{display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer;}
+.sbar>b{width:52px;font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sbar>div{flex:1;height:8px;border-radius:4px;background:var(--orange-dim);overflow:hidden;}.sbar>div>div{height:100%;border-radius:4px;}
+.sbar>span{width:84px;text-align:right;font-size:11.5px;font-weight:800;white-space:nowrap;}
+.tier-more:not(.open) .tier-x{display:none;}.tier-more.open .tier-mb{display:none;}
 /* BOTTOM NAV */
 .bottom-nav{
   position:fixed;bottom:0;left:0;right:0;
@@ -1871,11 +1895,7 @@ function renderDash(){
   </div>`;
 
   mc.innerHTML=`
-  <div style="margin-bottom:18px;">
-    <div style="font-family:inherit;font-size:18px;font-weight:700;">Good day, ${user} 👋</div>
-    <div style="font-size:12px;color:var(--muted);margin-top:2px;">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
-  </div>
-  ${dashHomeH({coll,monDue,monPend,roll,occ,all,cashNow,cashWho,totalExp,cm,overdueRem,openTasks})}
+  ${dashHomeH({coll,monDue,monPend,roll,occ,all,cashNow,cashWho,totalExp,cm,overdueRem,openTasks,SM:_SM})}
   <div class="g2" style="margin-bottom:14px;">
     <div class="card${_dfIsOpen('elec',true)?' df-open':''}" data-fold="elec">
       <div class="card-head df-head" onclick="dashFold(this)"><div class="card-title">⚡ Electricity Coverage — ${ml(cm)}</div><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();billMo=mk();goTab('billing')">Site-wise ›</button><span class="df-chev">▾</span></div>
@@ -1963,28 +1983,90 @@ function dashHomeH(M){
   // open tasks
   if(M.openTasks)blu.push(_tTap('blue','✅',`${M.openTasks} open task${M.openTasks>1?'s':''}`,'In the Planner',_tp(M.openTasks),"goTab('planner')"));
 
-  const pct=M.monDue>0?Math.min(100,Math.round(M.coll/M.monDue*100)):100;
-  const money=`<div class="mcard">
-    <div style="display:flex;justify-content:space-between;align-items:center;"><span class="mlbl">${_escHtml(ml(M.cm))} rent</span><span style="font-size:12px;font-weight:700;color:var(--orange);">${pct}% in</span></div>
-    <div onclick="showCollectedBreakdown()" style="cursor:pointer;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:2px;"><span class="mbig">${fm(M.coll)}</span><span style="font-size:13px;color:var(--muted);">of ${fm(M.monDue)} due</span></div>
-    <div class="mbar"><div style="width:${pct}%"></div></div>
-    <div class="mrow">
-      <div onclick="billMo=mk();goTab('billing')"><small>Pending</small><b style="color:${M.monPend>0?'var(--red)':'var(--green)'};">${M.monPend>0?fm(M.monPend):'Nil ✓'}</b></div>
-      <div onclick="goTab('cash')"><small>💰 Cash · ${_escHtml(M.cashWho)}</small><b style="${M.cashNow<0?'color:var(--red);':''}">${fm(M.cashNow)}</b></div>
-      <div onclick="goTab('props')"><small>🏠 Occupied</small><b>${M.occ}/${M.all.length}</b></div></div>
-    <div class="mrow" style="margin-top:8px;">
-      <div onclick="showRentRollBreakdown()"><small>Rent roll</small><b style="color:var(--orange2);font-size:14.5px;">${fm(M.roll)}</b></div>
-      <div onclick="goTab('expenses')"><small>Expenses · ${_escHtml(ml(M.cm).split(' ')[0])}</small><b style="font-size:14.5px;">${fm(M.totalExp)}</b></div></div>
+  const pct=M.monDue>0?Math.min(100,Math.round(M.coll/M.monDue*100)):100, hr=new Date().getHours();
+  const hello=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  const hero=`<div class="hero">
+    <div style="display:flex;gap:14px;align-items:center;">
+      <div class="hring" onclick="showCollectedBreakdown()" style="background:conic-gradient(#fff ${pct*3.6}deg, rgba(255,255,255,.28) 0);"><div><b>${pct}%</b><span>collected</span></div></div>
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:13px;font-weight:600;opacity:.92;">${hello}, ${_escHtml(String(user).split(' ')[0])} 👋 · ${new Date().toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}</div>
+        <div style="font-size:25px;font-weight:800;margin-top:2px;cursor:pointer;" onclick="showCollectedBreakdown()">${fm(M.coll)}</div>
+        <div style="font-size:12.5px;opacity:.95;cursor:pointer;" onclick="billMo=mk();goTab('billing')">of ${fm(M.monDue)} · <b>${M.monPend>0?fm(M.monPend)+' pending':'nothing pending ✓'}</b></div></div></div>
+    <div class="hchips">
+      <div onclick="goTab('cash')"><small>💰 Cash</small><b>${fm(M.cashNow)}</b></div>
+      <div onclick="goTab('props')"><small>🏠 Occupied</small><b>${M.occ}/${M.all.length}</b></div>
+      <div onclick="showRentRollBreakdown()"><small>Rent roll</small><b>${fm(M.roll)}</b></div>
+      <div onclick="goTab('expenses')"><small>Expenses</small><b>${fm(M.totalExp)}</b></div></div>
   </div>`;
-  const sec=(cls,label,col,list)=>list.length?`<div class="tier-h" style="color:${col};">${label}<span class="tn" style="background:${col};">${list.length}</span></div>${list.join('')}`:'';
+  const cnt=`<div class="hcnt">
+    <div onclick="_homeJump('red')" style="${red.length?'background:var(--red);color:#fff;':'border:1.5px solid var(--green);color:#047857;'}"><b>${red.length}</b><span>Overdue</span></div>
+    <div onclick="_homeJump('amb')" style="border:1.5px solid var(--amber);color:#B45309;"><b>${amb.length}</b><span>Due soon</span></div>
+    <div onclick="_homeJump('blue')" style="border:1.5px solid var(--blue);color:#1D4ED8;"><b>${blu.length}</b><span>To check</span></div></div>`;
+  const qa=`<div class="qact">
+    <button onclick="openRoomPick('pay')"><span>💵</span><small>Payment</small></button>
+    <button onclick="openAddExp()"><span>🧾</span><small>Expense</small></button>
+    <button onclick="openRoomPick('read')"><span>⚡</span><small>Reading</small></button>
+    <button onclick="openRoomPick('scan')"><span>📷</span><small>Scan</small></button>
+    <button onclick="openRoomPick('tenant')"><span>👤</span><small>Tenant</small></button></div>`;
+  // next 7 days
+  const wk=_homeWeek(red.length);
+  const wkH=`<div class="tier-h" style="color:var(--ink2);justify-content:space-between;"><span>📅 Next 7 days</span><span style="font-size:10.5px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--muted);"><span style="color:#F59E0B">●</span> lease <span style="color:#DB2777">●</span> birthday <span style="color:#3B82F6">●</span> bill <span style="color:#EF4444">●</span> overdue</span></div>
+    <div class="wk">${wk.map((d,i)=>`<div class="${i===0?'tdy':''}" onclick="_homeDay(${i})"><small>${d.dt.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${d.dt.getDate()}</b><i>${d.ev.slice(0,3).map(e=>`<span style="background:${e.c}"></span>`).join('')}</i></div>`).join('')}</div>`;
+  window._homeWk=wk;
+  // site bars
+  const sites=(M.SM||[]).filter(x=>x.f.due>0);
+  const sitesH=sites.length?`<div class="tc" style="--tc:var(--orange);border-left-width:1px;margin-top:16px;"><div style="padding:12px 14px;">
+    <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-size:12px;font-weight:800;letter-spacing:.9px;color:var(--ink2);">🏢 SITES · ${_escHtml(ml(M.cm).toUpperCase())}</span><span style="font-size:11px;color:var(--muted);">tap a site</span></div>
+    ${sites.map(({p,f})=>{ const sp=Math.max(0,Math.min(100,Math.round(f.paid/f.due*100))); return `<div class="sbar" onclick="billMo=mk();goTab('billing')"><b>${_escHtml(p.name)}</b><div><div style="width:${sp}%;background:${sp>=90?'var(--green)':'var(--orange)'};"></div></div><span style="color:${f.pend>0?'var(--red)':'var(--green)'};">${f.pend>0?fm(f.pend)+' due':'✓ Done'}</span></div>`; }).join('')}
+  </div></div>`:'';
+  const sec=(id,label,col,list,cap)=>{ if(!list.length)return '';
+    const head=`<div class="tier-h" id="tier-${id}" style="color:${col};">${label}<span class="tn" style="background:${col};">${list.length}</span></div>`;
+    if(!cap||list.length<=cap)return head+list.join('');
+    return head+`<div class="tier-more">${list.slice(0,cap).join('')}<div class="tier-x">${list.slice(cap).join('')}</div><div class="tier-mb" onclick="this.parentNode.classList.add('open')" style="text-align:center;font-size:12.5px;font-weight:800;color:${col};padding:4px 0 6px;cursor:pointer;">Show ${list.length-cap} more ▾</div></div>`; };
   const fest=`<button class="btn btn-ghost btn-sm" style="width:100%;justify-content:center;margin:8px 0 4px;" onclick="openFestivalAll()">🪔 Send festival wishes to all tenants</button>`;
   const good=`<div class="tier-h" style="color:var(--green);">✅ All good</div>`+dfBox('h:good','tc tc-grn','','tc-head','',`<span class="dfh"><span class="dfh-t"><b style="color:#047857;font-size:13.5px;">${ok.length?_escHtml(ok.slice(0,2).join(' · '))+(ok.length>2?' · +'+(ok.length-2):''):'Nothing else to show'}</b></span><span class="tpill">▾</span></span>`,
     `<div style="padding:8px 14px 4px;font-size:13px;color:#047857;font-weight:600;line-height:1.9;">${ok.map(x=>'✓ '+_escHtml(x)).join('<br/>')}</div><div style="padding:0 14px 8px;">${fest}</div>`,false);
-  return money
-    +sec('red','🔴 Overdue — do first','var(--red)',red)
+  return hero+cnt+qa
+    +sec('red','🔴 Overdue — do first','var(--red)',red,3)
+    +wkH
     +sec('amb','🟠 Due soon','var(--amber)',amb)
     +sec('blue','🔵 To check','var(--blue)',blu)
+    +sitesH
     +good+'<div style="height:14px"></div>';
+}
+function _homeJump(t){ const el=document.getElementById('tier-'+t); if(el){ el.scrollIntoView({behavior:'smooth',block:'start'}); const m=el.nextElementSibling; if(m&&m.classList&&m.classList.contains('tier-more'))m.classList.add('open'); } else toast(t==='red'?'✅ Nothing overdue':'Nothing here right now'); }
+// what falls on each of the next 7 days (display only)
+function _homeWeek(nRed){
+  const d0=new Date(); d0.setHours(0,0,0,0);
+  const days=[...Array(7)].map((_,i)=>{ const dt=new Date(d0); dt.setDate(d0.getDate()+i); return {dt,iso:dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'),ev:[]}; });
+  const at=iso=>days.find(x=>x.iso===iso);
+  if(nRed)days[0].ev.push({c:'#EF4444',t:nRed+' overdue item'+(nRed>1?'s':'')+' — see the red list',fn:"_homeJump('red')"});
+  (S.leases||[]).forEach(l=>{ if((l.status==='active'||l.status==='expired')&&l.leaseEnd){ const x=at(String(l.leaseEnd).slice(0,10)); if(x)x.ev.push({c:'#F59E0B',t:'⏳ Lease ends — '+(l.lesseeName||'')+(l.propertyName?' · '+l.propertyName:''),fn:`openLeaseDeed('${l.id}')`}); } });
+  try{ birthdayList(6).forEach(b=>{ const x=days[b.n.days]; if(x)x.ev.push({c:'#DB2777',t:'🎂 Birthday — '+(b.t.name||'')+' · '+b.where,fn:b.past?'':`goRoom('${b.pid}','${b.rid}')`}); }); }catch(e){}
+  (S.reminders||[]).forEach(r=>{ if(!r.done&&r.dueDate){ const x=at(String(r.dueDate).slice(0,10)); if(x)x.ev.push({c:'#3B82F6',t:'🔔 '+(r.title||r.text||'Reminder'),fn:"goTab('reminders')"}); } });
+  (S.properties||[]).forEach(p=>{ try{ if(propType(p)==='leased'&&p.ownLease&&ownerRentDue(p,mk())>0){ const dd=Number(p.ownLease.dueDay||7); days.forEach(x=>{ if(x.dt.getDate()===dd&&x.dt.getMonth()===d0.getMonth()&&_sumA(_ownPays(p.id,mk()))+_sumA(_ownDeds(p.id,mk()))<ownerRentDue(p,mk()))x.ev.push({c:'#3B82F6',t:'🤝 Owner rent due — '+p.name+' · '+fm(ownerRentDue(p,mk())),fn:`openOwnerPayExp('${p.id}','${mk()}')`}); }); } }catch(e){} });
+  days.forEach(x=>{ if(x.dt.getDate()===METER_DUE_DAY){ const pend=(S.properties||[]).filter(p=>!p.noMainMeter&&meterStatus(p,mk())!=='done').length; if(pend)x.ev.push({c:'#3B82F6',t:'⚡ Main meter readings due · '+pend+' site'+(pend>1?'s':''),fn:''}); } });
+  return days;
+}
+function _homeDay(i){
+  const d=(window._homeWk||[])[i]; if(!d)return;
+  const T=d.dt.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
+  openM('📅 '+T,d.ev.length?d.ev.map(e=>`<div class="urgent-row${e.fn?' tap-row':''}" ${e.fn?`onclick="closeM();${e.fn}"`:''} style="border-left:4px solid ${e.c};padding-left:12px;"><div style="font-size:13.5px;font-weight:600;">${_escHtml(e.t)}</div>${e.fn?'<span class="tap-hint">›</span>':''}</div>`).join(''):'<div style="text-align:center;color:var(--muted);padding:18px 0;">Nothing on this day 🙂</div>',`<button class="btn btn-ghost" onclick="closeM()">Close</button>`);
+}
+// quick actions: choose the room first
+function openRoomPick(kind){
+  const T={pay:'💵 Record payment — choose room',read:'⚡ Electricity reading — choose room',scan:'📷 Payment from screenshot — choose room',tenant:'👤 New tenant — choose a vacant room'}[kind];
+  const list=[]; (S.properties||[]).forEach(p=>sortRooms(p.rooms||[]).forEach(r=>{ const occ=isRoomOccupied(r), st=roomStatus(r);
+    if(kind==='tenant'?(st==='vacant'&&!r.token):occ)list.push({p,r,nm:kind==='tenant'?'Vacant':((r.tenant&&r.tenant.name)||'')}); }));
+  if(!list.length){ toast(kind==='tenant'?'No vacant room right now':'No occupied rooms'); return; }
+  const rows=list.map(({p,r,nm})=>`<div class="urgent-row tap-row rp-row" data-q="${_escHtml((p.name+' '+r.type+' '+(r.unitNo||'')+' '+nm).toLowerCase())}" onclick="_roomPicked('${kind}','${p.id}','${r.id}')"><div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:14px;">${_escHtml(nm)}</div><div style="font-size:12px;color:var(--ink2);">${_escHtml(p.name)} · ${_escHtml(r.type+(r.unitNo?' #'+r.unitNo:''))}</div></div><span class="tap-hint">›</span></div>`).join('');
+  openM(T,`<input class="finput" id="rpQ" placeholder="Search name, site or room" oninput="const q=this.value.toLowerCase().trim();document.querySelectorAll('.rp-row').forEach(x=>x.style.display=!q||x.dataset.q.includes(q)?'':'none')" style="margin-bottom:8px;"/>${rows}`,`<button class="btn btn-ghost" onclick="closeM()">Cancel</button>`);
+}
+function _roomPicked(kind,pid,rid){
+  if(kind==='pay')openPayment(pid,rid);
+  else if(kind==='read'){ closeM(); openElec(pid,rid); }
+  else if(kind==='tenant'){ closeM(); goRoom(pid,rid); onboardNewTenant(pid,rid); }
+  else if(kind==='scan'){ openPayment(pid,rid); const i=document.getElementById('pfIn'); if(i)i.click(); }
 }
 
 // ── STAFF DASHBOARD ──
