@@ -76,6 +76,30 @@ button{cursor:pointer;}
 .tabs{display:none;} /* hidden - replaced by bottom nav */
 .content{flex:1;overflow-y:auto;padding:18px;padding-bottom:calc(90px + var(--nav-lift));} /* bottom padding for nav */
 
+
+/* ── Home: urgency groups (red overdue · amber due soon · blue to check · green all good) ── */
+.mcard{background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:14px 16px;margin-bottom:6px;}
+.mcard .mlbl{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted);text-transform:uppercase;}
+.mcard .mbig{font-size:26px;font-weight:800;color:var(--green);line-height:1.15;}
+.mcard .mbar{height:8px;border-radius:4px;background:var(--orange-dim);overflow:hidden;margin:8px 0 2px;}.mcard .mbar>div{height:100%;background:var(--orange);border-radius:4px;}
+.mcard .mrow{display:flex;margin-top:10px;border-top:1px solid var(--border);padding-top:10px;}
+.mcard .mrow>div{flex:1;min-width:0;cursor:pointer;}.mcard .mrow>div+div{border-left:1px solid var(--border);padding-left:12px;}
+.mcard .mrow small{display:block;font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.mcard .mrow b{display:block;font-size:16px;font-weight:800;white-space:nowrap;}
+.tier-h{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;margin:18px 4px 8px;}
+.tier-h .tn{color:#fff;font-size:11px;font-weight:800;border-radius:10px;padding:1px 8px;letter-spacing:0;}
+.tc{background:#fff;border:1px solid var(--border);border-left:4px solid var(--tc);border-radius:14px;box-shadow:var(--shadow);margin-bottom:8px;overflow:hidden;}
+.tc.tc-red{border-color:#FECACA;border-left-color:var(--tc);}
+.tc-head{display:block;padding:11px 12px;cursor:pointer;}
+.tc .dfh-ic{width:40px;height:40px;border-radius:11px;font-size:20px;background:var(--tcd);}
+.tc .dfh-t b{font-size:14.5px;font-weight:700;color:var(--ink);}.tc.tc-red .dfh-t b{color:var(--red);}
+.tc .dfh-t small{font-size:12.5px;color:var(--ink2);font-weight:500;}
+.tc .tpill{font-size:12px;font-weight:800;border-radius:12px;padding:4px 10px;white-space:nowrap;flex:none;background:var(--tcd);color:var(--tct);}
+.tc.tc-red .tpill{background:var(--red);color:#fff;}
+.tc>.df-body{background:#F3F4F6;padding:2px 0 6px;border-top:1px solid var(--border);}
+.tc>.df-body .df-site-head{background:#F3F4F6;}
+.tc-head .df-chev{display:none;}
+.tc-red{--tc:var(--red);--tcd:#FEE2E2;--tct:#B91C1C;}.tc-amb{--tc:var(--amber);--tcd:rgba(245,158,11,.14);--tct:#B45309;}
+.tc-blue{--tc:var(--blue);--tcd:rgba(59,130,246,.12);--tct:#1D4ED8;}.tc-grn{--tc:var(--green);--tcd:rgba(16,185,129,.12);--tct:#047857;}
 /* BOTTOM NAV */
 .bottom-nav{
   position:fixed;bottom:0;left:0;right:0;
@@ -1851,23 +1875,7 @@ function renderDash(){
     <div style="font-family:inherit;font-size:18px;font-weight:700;">Good day, ${user} 👋</div>
     <div style="font-size:12px;color:var(--muted);margin-top:2px;">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
   </div>
-  ${dashNeedsActionH()}
-  ${(()=>{ const t=[dashAgreementsH(),dashMeterReminderH(),dashRentAskH(),dashBankCheckH(),dashOwnerRentH(),dashReportsReminderH(),dashBirthdaysH()].join('').trim(); return t?`<div class="todo-wrap"><div class="todo-h">To do</div>${t}</div>`:''; })()}
-  ${(()=>{ const notices=S.properties.reduce((s,p)=>s+(p.rooms||[]).filter(r=>r.notice&&!r.notice.cleared).length,0);
-    const pr=(S.attendance||[]).find(a=>a.date===todayDate()&&a.staffName==='Preeti');
-    const T=(lbl,val,sub,col,fn)=>`<div class="mst"${fn?` onclick="${fn}" style="cursor:pointer;"`:''}><small>${lbl}</small><b${col?` style="color:${col};"`:''}>${val}</b><span>${sub}</span></div>`;
-    return `<div class="mstats">
-      ${T('Collected',fm(coll),'of '+fm(monDue)+' due','var(--green)','showCollectedBreakdown()')}
-      ${T('Pending',monPend>0?fm(monPend):'Nil ✓',ml(cm),monPend>0?'var(--red)':'var(--green)',"billMo=mk();goTab('billing')")}
-      ${T('Rent roll',fm(roll),occ+' units · rent only','var(--orange2)','showRentRollBreakdown()')}
-      ${T('Occupied',occ+'/'+all.length,(all.length-occ)+' vacant · '+S.properties.length+' sites','',"goTab('props')")}
-      ${T('Cash in hand',fm(cashNow),cashWho,cashNow>=0?'':'var(--red)',"goTab('cash')")}
-      ${T('Expenses',fm(totalExp),ml(cm),'',"goTab('expenses')")}
-      ${T('Preeti today',pr&&pr.checkIn?pr.checkInTime:'Not in',pr&&pr.checkIn?(pr.checkOut?'Out '+pr.checkOutTime:'In office'):'No check-in',pr&&pr.checkIn?'var(--green)':'var(--red)',"goTab('attendance')")}
-      ${notices?T('Notices',notices,'tenants leaving','var(--red)','showNotices()'):''}
-      ${openTasks?T('Open tasks',openTasks,'tap to view','var(--orange2)',"goTab('planner')"):''}
-      ${overdueRem?T('Reminders',overdueRem,'overdue','var(--red)',"goTab('reminders')"):''}
-    </div>`; })()}
+  ${dashHomeH({coll,monDue,monPend,roll,occ,all,cashNow,cashWho,totalExp,cm,overdueRem,openTasks})}
   <div class="g2" style="margin-bottom:14px;">
     <div class="card${_dfIsOpen('elec',true)?' df-open':''}" data-fold="elec">
       <div class="card-head df-head" onclick="dashFold(this)"><div class="card-title">⚡ Electricity Coverage — ${ml(cm)}</div><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();billMo=mk();goTab('billing')">Site-wise ›</button><span class="df-chev">▾</span></div>
@@ -1902,6 +1910,81 @@ function renderDash(){
     </div>
   </div>
   `;
+}
+
+
+// ── HOME (admin): money card + everything that needs attention, grouped by how urgent it is ──
+//   🔴 overdue / due today · 🟠 due soon · 🔵 to check · ✅ all good. Each card opens the same lists as before.
+function _tCard(tier,key,ic,title,sub,right,body){
+  const head=`<span class="dfh"><span class="dfh-ic">${ic}</span><span class="dfh-t"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span>${right||''}</span>`;
+  if(body==null) return `<div class="tc tc-${tier}"><div class="tc-head" ${right&&/onclick/.test(right)?'':''}>${head}</div></div>`;
+  return dfBox('h:'+key,'tc tc-'+tier,'','tc-head','',head,body,false);
+}
+function _tTap(tier,ic,title,sub,right,fn){ return `<div class="tc tc-${tier}" onclick="${fn}"><div class="tc-head">${`<span class="dfh"><span class="dfh-ic">${ic}</span><span class="dfh-t"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span>${right||''}</span>`}</div></div>`; }
+const _tp=t=>`<span class="tpill">${t}</span>`;
+const _tn=(l,k)=>{ const a=(l||[]).filter(Boolean).map(x=>_escHtml(String(x))); return a.slice(0,k||3).join(' · ')+(a.length>(k||3)?' +'+(a.length-(k||3)):''); };
+function dashHomeH(M){
+  const red=[],amb=[],blu=[],ok=[];
+  // leases
+  const al=allLeaseAlerts(), ex=al.filter(a=>a.days<0), soon=al.filter(a=>a.days>=0).sort((a,b)=>a.days-b.days);
+  const drafted=g=>{ const d=g.filter(a=>a.draftId).length; return d?d+' renewal'+(d>1?'s':'')+' drafted':''; };
+  if(ex.length)red.push(_tCard('red','exp','⛔',`${ex.length} lease${ex.length>1?'s':''} expired`,_tn(ex.map(a=>a.tn||a.name)),_tp(ex.length),dfSites('exp',ex,a=>a.prop,g=>g.map(_alertRowH).join(''),drafted)));
+  else ok.push('No lease expired');
+  if(soon.length){ const near=soon.filter(a=>a.days<=7), far=soon.filter(a=>a.days>7);
+    const mk2=(L,tier,key)=>_tCard(tier,key,'⏳',`${L.length} lease${L.length>1?'s':''} ending${tier==='red'?' this week':''}`,_tn(L.map(a=>(a.tn||a.name||'')+' · '+(a.days===0?'today':a.days+' day'+(a.days>1?'s':''))),2),_tp(L[0].days===0?'today':L[0].days+' day'+(L[0].days>1?'s':'')),dfSites(key,L,a=>a.prop,g=>g.map(_alertRowH).join(''),drafted));
+    if(near.length)red.push(mk2(near,'red','soon7')); if(far.length)amb.push(mk2(far,'amb','soon')); }
+  // main meter
+  { const m=dashMeterReminderH(true); if(m&&m.n) (m.late?red:amb).push(_tCard(m.late?'red':'amb','meter','⚡',`Main meter readings · ${ml(m.month).split(' ')[0]}`,_tn(m.names),_tp(m.n+' of '+m.of),m.body)); else if(m&&m.done)ok.push('Meter readings done'); }
+  // Drive reports (10th–15th; red on the 15th)
+  { const r=dashReportsReminderH(true); if(r&&r.n) (r.day>=15?red:amb).push(_tCard(r.day>=15?'red':'amb','reports','📁',`${ml(r.month)} reports not in Drive`,r.waiting?'Saving now…':(r.day>=15?'Due today · auto-saves tomorrow':'Due by the 15th'),`<button class="btn btn-orange btn-sm" style="flex:none" onclick="event.stopPropagation();driveSaveMonthAll('${r.month}','month-end');renderTab()">Save all</button>`,r.body)); }
+  // reminders overdue
+  if(M.overdueRem)red.push(_tTap('red','🔔',`${M.overdueRem} reminder${M.overdueRem>1?'s':''} overdue`,'Tap to open reminders',_tp(M.overdueRem),"goTab('reminders')"));
+  // Preeti — red after 11 am (not Sundays) if she hasn't checked in
+  { const pr=(S.attendance||[]).find(a=>a.date===todayDate()&&a.staffName==='Preeti'), now=new Date();
+    if(pr&&pr.checkIn)ok.push('Preeti in since '+pr.checkInTime+(pr.checkOut?' · out '+pr.checkOutTime:''));
+    else if(now.getDay()!==0&&now.getHours()>=11)red.push(_tTap('red','🙋‍♀️','Preeti not checked in','No check-in today',_tp('Not in'),"goTab('attendance')")); }
+  // agreements / police
+  { const g=dashAgreementsH(true); if(g&&g.n)amb.push(_tCard('amb','agr','📝','Agreements to sign & verify',[g.ns?g.ns+' not signed':'',g.np?g.np+' police pending':''].filter(Boolean).join(' · '),_tp(g.n),g.body)); }
+  // rent changes to confirm
+  { const g=dashRentAskH(true); if(g&&g.n)amb.push(_tCard('amb','rentask','💰',`${g.n} rent change${g.n>1?'s':''} to confirm`,_tn(g.names),_tp(g.n),g.body)); }
+  // owner rent
+  { const g=dashOwnerRentH(true); if(g&&g.n)amb.push(_tCard('amb','owner','🤝',`Owner rent · ${ml(g.month)}`,`${g.n} site${g.n>1?'s':''} not entered · ${_tn(g.names)}`,_tp('Pay'),g.body)); }
+  // tenants on notice
+  { const nt=S.properties.reduce((s,p)=>s+(p.rooms||[]).filter(r=>r.notice&&!r.notice.cleared).length,0);
+    if(nt)amb.push(_tTap('amb','📢',`${nt} tenant${nt>1?'s':''} leaving`,'On notice · tap to see',_tp(nt),'showNotices()')); }
+  // birthdays this week
+  { const g=dashBirthdaysH(true); if(g&&g.n)amb.push(_tCard('amb','bday','🎂',`${g.n} birthday${g.n>1?'s':''} this week`,g.today?g.today+' today':_tn(g.names),_tp(g.today?g.today+' today':g.n),g.body)); }
+  // bank check (red if any marked not received)
+  { const g=dashBankCheckH(true); if(g&&g.n){ const t=g.flagged?'red':'blu';
+      (g.flagged?red:blu).push(_tCard(g.flagged?'red':'blue','bank','🏦',`${g.n} payment${g.n>1?'s':''} to tick in bank`,fm(g.total)+(g.flagged?' · '+g.flagged+' NOT received':'')+(g.unmarked?' · '+g.unmarked+' account not marked':''),_tp(g.flagged?g.flagged+' ✗':'Check'),g.body)); }
+    else ok.push('All payments checked'); }
+  // documents
+  { const g=dashDocsPendingH(false,true); if(g&&g.n)blu.push(_tCard('blue','docs','📎','Documents to upload',g.bySite,_tp(g.n),g.body)); else ok.push('All documents in'); }
+  // open tasks
+  if(M.openTasks)blu.push(_tTap('blue','✅',`${M.openTasks} open task${M.openTasks>1?'s':''}`,'In the Planner',_tp(M.openTasks),"goTab('planner')"));
+
+  const pct=M.monDue>0?Math.min(100,Math.round(M.coll/M.monDue*100)):100;
+  const money=`<div class="mcard">
+    <div style="display:flex;justify-content:space-between;align-items:center;"><span class="mlbl">${_escHtml(ml(M.cm))} rent</span><span style="font-size:12px;font-weight:700;color:var(--orange);">${pct}% in</span></div>
+    <div onclick="showCollectedBreakdown()" style="cursor:pointer;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:2px;"><span class="mbig">${fm(M.coll)}</span><span style="font-size:13px;color:var(--muted);">of ${fm(M.monDue)} due</span></div>
+    <div class="mbar"><div style="width:${pct}%"></div></div>
+    <div class="mrow">
+      <div onclick="billMo=mk();goTab('billing')"><small>Pending</small><b style="color:${M.monPend>0?'var(--red)':'var(--green)'};">${M.monPend>0?fm(M.monPend):'Nil ✓'}</b></div>
+      <div onclick="goTab('cash')"><small>💰 Cash · ${_escHtml(M.cashWho)}</small><b style="${M.cashNow<0?'color:var(--red);':''}">${fm(M.cashNow)}</b></div>
+      <div onclick="goTab('props')"><small>🏠 Occupied</small><b>${M.occ}/${M.all.length}</b></div></div>
+    <div class="mrow" style="margin-top:8px;">
+      <div onclick="showRentRollBreakdown()"><small>Rent roll</small><b style="color:var(--orange2);font-size:14.5px;">${fm(M.roll)}</b></div>
+      <div onclick="goTab('expenses')"><small>Expenses · ${_escHtml(ml(M.cm).split(' ')[0])}</small><b style="font-size:14.5px;">${fm(M.totalExp)}</b></div></div>
+  </div>`;
+  const sec=(cls,label,col,list)=>list.length?`<div class="tier-h" style="color:${col};">${label}<span class="tn" style="background:${col};">${list.length}</span></div>${list.join('')}`:'';
+  const fest=`<button class="btn btn-ghost btn-sm" style="width:100%;justify-content:center;margin:8px 0 4px;" onclick="openFestivalAll()">🪔 Send festival wishes to all tenants</button>`;
+  const good=`<div class="tier-h" style="color:var(--green);">✅ All good</div>`+dfBox('h:good','tc tc-grn','','tc-head','',`<span class="dfh"><span class="dfh-t"><b style="color:#047857;font-size:13.5px;">${ok.length?_escHtml(ok.slice(0,2).join(' · '))+(ok.length>2?' · +'+(ok.length-2):''):'Nothing else to show'}</b></span><span class="tpill">▾</span></span>`,
+    `<div style="padding:8px 14px 4px;font-size:13px;color:#047857;font-weight:600;line-height:1.9;">${ok.map(x=>'✓ '+_escHtml(x)).join('<br/>')}</div><div style="padding:0 14px 8px;">${fest}</div>`,false);
+  return money
+    +sec('red','🔴 Overdue — do first','var(--red)',red)
+    +sec('amb','🟠 Due soon','var(--amber)',amb)
+    +sec('blue','🔵 To check','var(--blue)',blu)
+    +good+'<div style="height:14px"></div>';
 }
 
 // ── STAFF DASHBOARD ──
@@ -2177,11 +2260,11 @@ function sendPastBday(id){
   const t=(S.pastTenants||[]).find(x=>x.id===id); if(!t)return;
   if(_waOpen(t.phone,`Happy Birthday, ${_first(t.name)}! 🎂🎉\n\nWishing you a wonderful year ahead filled with happiness, good health and success.`+WA_SIGN)){ _markBday(t); renderTab(); }
 }
-function dashBirthdaysH(){
+function dashBirthdaysH(P){
   if(!isAdmin)return '';
   const L=birthdayList(7);
   const fest=`<button class="btn btn-ghost btn-sm" style="width:100%;margin-bottom:14px;justify-content:center;" onclick="openFestivalAll()">🪔 Send festival wishes to all tenants</button>`;
-  if(!L.length)return fest;
+  if(!L.length)return P?{n:0}:fest;
   const yr=String(new Date().getFullYear());
   const _bSite=x=>x.past?((x.t&&x.t.propertyName)||'Past tenants'):((S.properties||[]).find(p=>p.id===x.pid)||{}).name;
   const _bRow=x=>{ const sent=x.t.bdaySent===yr&&x.n.days===0, act=x.past?`sendPastBday('${x.past}')`:`waSend('bday','${x.pid}','${x.rid}');setTimeout(renderTab,300)`;
@@ -2189,6 +2272,7 @@ function dashBirthdaysH(){
       <div style="min-width:0;"><div style="font-weight:700;">${_escHtml(x.t.name||'')} ${x.n.days===0?'🎉':''}<span class="tap-hint">›</span></div>
         <div style="font-size:12px;color:var(--muted);">${_escHtml(x.where)} · ${x.n.days===0?'<b style="color:#DB2777;">Today</b>':x.n.days===1?'Tomorrow':x.n.date.toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short'})}</div></div>
       ${x.n.days===0?(sent?'<span class="badge badge-grn">✓ Wished</span>':`<button class="btn btn-sm" style="background:#DB2777;color:#fff;" onclick="${act}">🎂 Send wishes</button>`):''}</div>`; };
+  if(P)return {n:L.length,today:L.filter(x=>x.n.days===0).length,names:L.map(x=>x.t.name),body:dfSites('bday',L,_bSite,g=>g.map(_bRow).join(''),g=>{ const t=g.filter(x=>x.n.days===0).length; return t?t+' today':''; })};
   return dfBox('bday','card','margin-bottom:14px;border:1.5px solid #F9A8D4;','card-head','background:#FDF2F8;',
     `<div class="card-title">🎂 ${L.length} birthday${L.length>1?'s':''} this week</div><span style="font-size:11px;color:var(--muted);">${L.filter(x=>x.n.days===0).length} today</span>`,
     dfSites('bday',L,_bSite,g=>g.map(_bRow).join(''),g=>{ const t=g.filter(x=>x.n.days===0).length; return t?t+' today':''; }))+fest;
@@ -2235,7 +2319,7 @@ async function gmShare(){
   window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank'); closeM();
 }
 
-function dashBankCheckH(){
+function dashBankCheckH(P){
   if(!isAdmin)return '';
   const items=bankItems(); if(!items.length)return '';
   const total=items.reduce((a,i)=>a+Number(i.x.amount||0),0), flagged=items.filter(i=>i.x.bankFlag).length;
@@ -2250,6 +2334,7 @@ function dashBankCheckH(){
       <div style="display:flex;gap:6px;">
         <button class="btn btn-green btn-sm" onclick="bankTick(${args})">✓ Received</button>
         <button class="btn btn-ghost btn-sm" title="${x.bankFlag?'Undo':'Not in bank'}" onclick="bankFlag(${args})">${x.bankFlag?'↩':'✗'}</button></div></div>`; }).join('');
+  if(P){ const unm=items.filter(i=>!i.x.into).length; return {n:items.length,flagged,unmarked:unm,total,body:dfSites('bank',items,i=>i.p.name,grp,g=>fm(g.reduce((a,i)=>a+Number(i.x.amount||0),0))+(g.some(i=>i.x.bankFlag)?' · '+g.filter(i=>i.x.bankFlag).length+' not received':''))}; }
   return dfBox('bank','urgent-card','border-color:#BFDBFE;border-left-color:var(--blue);','urgent-head','color:#1D4ED8;',
     `<span>🏦 ${items.length} payment${items.length>1?'s':''} to check in bank · ${fm(total)}</span><span style="font-size:11px;font-weight:600;opacity:.9;">${flagged?flagged+' not received':'Tick when seen'}</span>`,
     dfSites('bank',items,i=>i.p.name,grp,g=>fm(g.reduce((a,i)=>a+Number(i.x.amount||0),0))+(g.some(i=>i.x.bankFlag)?' · '+g.filter(i=>i.x.bankFlag).length+' not received':'')));
@@ -2662,13 +2747,14 @@ function saveOwnerDed(pid){
 }
 function delOwnerDed(id){ if(!confirm('Delete this cut?'))return; S.ownerDeds=(S.ownerDeds||[]).filter(x=>x.id!==id); sched(); renderTab(); }
 // dashboard reminder (KD): owner rent for this month not fully entered after the due day
-function dashOwnerRentH(){
+function dashOwnerRentH(P){
   if(!isAdmin)return ''; const m=mk(), d=new Date().getDate();
   const due=S.properties.filter(p=>propType(p)==='leased'&&ownerRentDue(p,m)>0&&d>=Number((p.ownLease||{}).dueDay||7)&&_sumA(_ownPays(p.id,m))+_sumA(_ownDeds(p.id,m))<ownerRentDue(p,m));
   if(!due.length)return '';
-  return dfBox('owner','soon-card','','soon-head','',`<span>🤝 Owner rent for ${ml(m)} not entered · ${due.length} site${due.length>1?'s':''}</span>`,
-    `${due.map(p=>`<div class="urgent-row tap-row" data-prop="${p.id}"><div style="min-width:0;flex:1;"><div style="font-weight:700;">${_escHtml(p.name)}${p.ownLease&&p.ownLease.owner?' → '+_escHtml(p.ownLease.owner):''}<span class="tap-hint">›</span></div><div style="font-size:12px;color:var(--ink2);">Due ${fm(ownerRentDue(p,m))} by the ${p.ownLease.dueDay||7}th · entered ${fm(_sumA(_ownPays(p.id,m))+_sumA(_ownDeds(p.id,m)))}</div></div>
-      <button class="btn btn-orange btn-sm" onclick="openOwnerPayExp('${p.id}','${m}')">+ Pay owner</button></div>`).join('')}`);
+  const _ob=`${due.map(p=>`<div class="urgent-row tap-row" data-prop="${p.id}"><div style="min-width:0;flex:1;"><div style="font-weight:700;">${_escHtml(p.name)}${p.ownLease&&p.ownLease.owner?' → '+_escHtml(p.ownLease.owner):''}<span class="tap-hint">›</span></div><div style="font-size:12px;color:var(--ink2);">Due ${fm(ownerRentDue(p,m))} by the ${p.ownLease.dueDay||7}th · entered ${fm(_sumA(_ownPays(p.id,m))+_sumA(_ownDeds(p.id,m)))}</div></div>
+      <button class="btn btn-orange btn-sm" onclick="openOwnerPayExp('${p.id}','${m}')">+ Pay owner</button></div>`).join('')}`;
+  if(P)return {n:due.length,month:m,names:due.map(p=>p.name),body:_ob};
+  return dfBox('owner','soon-card','','soon-head','',`<span>🤝 Owner rent for ${ml(m)} not entered · ${due.length} site${due.length>1?'s':''}</span>`,_ob);
 }
 // profit PDF (same look as the other reports)
 function buildProfitDocDef(){
@@ -3017,11 +3103,12 @@ function meterStatus(p,month){
   if(p.meterTaken&&p.meterTaken.month===month)return'taken';
   return'pending';
 }
-function dashMeterReminderH(){
+function dashMeterReminderH(P){
   const cm=mk(),props=(S.properties||[]).filter(p=>!p.noMainMeter);
   if(!props.length)return'';
   const st=props.map(p=>({p,s:meterStatus(p,cm)}));
   const open=st.filter(x=>x.s!=='done');
+  if(!open.length&&P)return {n:0,done:true};
   if(!open.length)return`<div style="background:var(--green-dim);border:1.5px solid var(--green);border-radius:var(--r);padding:10px 16px;margin-bottom:16px;font-size:13px;font-weight:600;color:var(--green);">⚡ All main meter readings done for ${ml(cm)} ✅</div>`;
   const late=new Date().getDate()>METER_DUE_DAY&&open.some(x=>x.s==='pending');
   const rows=st.map(({p,s})=>{
@@ -3039,6 +3126,7 @@ function dashMeterReminderH(){
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${btns}</div></div>`;
   }).join('');
   const pend=open.length;
+  if(P){ const _mb=`${rows}<div style="padding:8px 16px;font-size:11px;color:var(--muted);">Done when the reading is saved. "Mark Taken" if you've noted it and will enter it later.${late?'':' Turns red after the '+METER_DUE_DAY+'th.'}</div>`; return {n:pend,of:props.length,late,month:cm,names:open.map(x=>x.p.name),body:_mb}; }
   return dfBox('meter',late?'urgent-card':'soon-card','',late?'urgent-head':'soon-head','justify-content:space-between;',
     `<span>⚡ Main meter readings · ${ml(cm).split(' ')[0]}</span><span style="font-size:11.5px;flex:none;border-radius:20px;padding:3px 9px;background:${late?'#FEE2E2':'#FEF3C7'};">${pend} of ${props.length} pending</span>`,
     `${rows}
@@ -3522,7 +3610,7 @@ function rentAsksPending(){
   return out;
 }
 // KD's dashboard: agreements whose rent hasn't been applied (or kept) yet
-function dashRentAskH(){
+function dashRentAskH(P){
   if(!isAdmin)return '';
   const L=rentAsksPending(); if(!L.length)return '';
   const row=a=>`<div class="urgent-row tap-row" data-room="${a.p.id}|${a.r.id}" style="border-bottom-color:rgba(249,115,22,.2);">
@@ -3532,6 +3620,7 @@ function dashRentAskH(){
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn btn-orange btn-sm" onclick="openRentEffBox('${a.p.id}','${a.r.id}',${a.rent},{leaseId:'${a.leaseId}',startMonth:'${a.startMonth}'})">📅 Change rent…</button>
         <button class="btn btn-ghost btn-sm" onclick="rentBoxKeep('${a.p.id}','${a.r.id}',${a.rent},'${a.leaseId}')">Keep ${fm(a.r.rent)}</button></div></div>`;
+  if(P)return {n:L.length,names:L.map(a=>a.r.tenant.name),body:dfSites('rentask',L,a=>a.p.name,g=>g.map(row).join(''))};
   return dfBox('rentask','soon-card','border-color:#FED7AA;border-left-color:var(--orange);','soon-head','color:#C2410C;',
     `<span>💰 ${L.length} rent change${L.length>1?'s':''} to confirm</span>`,
     dfSites('rentask',L,a=>a.p.name,g=>g.map(row).join('')));
@@ -6949,13 +7038,14 @@ function docsPendingRows(){
   }));
   return rows;
 }
-function dashDocsPendingH(defOpen){
-  const rows=docsPendingRows(); if(!rows.length)return '';
+function dashDocsPendingH(defOpen,P){
+  const rows=docsPendingRows(); if(!rows.length)return P?{n:0}:'';
   const rowH=({p,r,miss})=>`<div class="ar tap-row" data-room="${p.id}|${r.id}">
       <div class="ar-av" style="background:#FEE2E2;color:#B91C1C;">${_ini(r.tenant.name)}</div>
       <div class="ar-tx"><b>${_escHtml(r.tenant.name||'')}<span class="tap-hint">›</span></b><div class="ar-sub">${_escHtml(r.type+(r.unitNo?' #'+r.unitNo:''))}</div>
         <div class="ar-tags">${miss.map(m=>`<span class="ar-tag r">${_escHtml(m)}</span>`).join('')}</div></div>
       <button class="ar-up" title="Upload documents" onclick="event.stopPropagation();openDocs('${p.id}','${r.id}')">📎</button></div>`;
+  if(P){ const c={}; rows.forEach(x=>{c[x.p.name]=(c[x.p.name]||0)+1;}); return {n:rows.length,bySite:Object.keys(c).sort((a,b)=>_siteIdx(a)-_siteIdx(b)).map(k=>_escHtml(k)+' · '+c[k]).join('&nbsp;&nbsp; '),body:dfTabs('docs',rows,x=>x.p.name,rowH)}; }
   return dfBox('docs','urgent-card','','urgent-head','',
     `<span class="dfh"><span class="dfh-ic" style="background:#FEE2E2;">📋</span><span class="dfh-t"><b>Documents pending</b><small>${(()=>{ const c={}; rows.forEach(x=>{c[x.p.name]=(c[x.p.name]||0)+1;}); return Object.keys(c).sort((a,b)=>_siteIdx(a)-_siteIdx(b)).map(k=>_escHtml(k)+' · '+c[k]).join('&nbsp;&nbsp; ')+' — tap 📎 to upload'; })()}</small></span><span class="dfh-n" style="background:#FEE2E2;color:#B91C1C;">${rows.length}</span></span>`,
     dfTabs('docs',rows,x=>x.p.name,rowH),defOpen);
@@ -7213,11 +7303,12 @@ function driveSaveCashReport(){
 }
 // month-end reminder (KD only) + automatic save from the 16th + weekly backup
 function _repDone(m){ return !!(S.driveRep&&S.driveRep[m]); }
-function dashReportsReminderH(){
+function dashReportsReminderH(P){
   if(!isAdmin||!driveOn())return '';
   const d=new Date().getDate(), m=_prevMonth(mk());
   if(d<10||d>15||_repDone(m))return '';
   const waiting=_driveQ.some(j=>j.type==='report'&&j.month===m);
+  if(P)return {n:1,month:m,day:d,waiting,body:`<div class="urgent-row" style="border-bottom:none;"><div style="font-size:12px;color:var(--ink2);min-width:0;flex:1;">Rent report + Cash &amp; Exp for every site, in Drive → RentDesk Monthly Reports. ${waiting?'<b>Saving now…</b>':'If not saved by the 15th, the app saves them automatically on the 16th.'}</div><button class="btn btn-orange btn-sm" onclick="driveSaveMonthAll('${m}','month-end');renderTab()">☁️ Save all now</button></div>`};
   return dfBox('reports','soon-card','','soon-head','',`<span>📁 ${ml(m)} reports not saved to Drive yet</span>`,
     `<div class="urgent-row" style="border-bottom:none;"><div style="font-size:12px;color:var(--ink2);min-width:0;flex:1;">Rent report + Cash &amp; Exp for every site, in Drive → RentDesk Monthly Reports. ${waiting?'<b>Saving now…</b>':'If not saved by the 15th, the app saves them automatically on the 16th.'}</div>
     <button class="btn btn-orange btn-sm" onclick="driveSaveMonthAll('${m}','month-end');renderTab()">☁️ Save all now</button></div>`);
@@ -9518,9 +9609,10 @@ function _agrRowH(a){
     ${btns}
   </div>`;
 }
-function dashAgreementsH(){
-  const list=agreementsPending(); if(!list.length)return '';
+function dashAgreementsH(P){
+  const list=agreementsPending(); if(!list.length)return P?{n:0}:'';
   const ns=list.filter(a=>!a.sg.done).length, np=list.filter(a=>!a.pv.done).length;
+  if(P)return {n:list.length,ns,np,body:dfTabs('agr',list,a=>a.prop,_agrRowH)};
   return dfBox('agr','soon-card','border-color:#C7D2FE;border-left-color:#4338CA;','soon-head','color:#4338CA;',
     `<span class="dfh"><span class="dfh-ic" style="background:#EEF2FF;">📝</span><span class="dfh-t"><b>Agreements to sign &amp; verify</b><small>${[ns?ns+' not signed':'',np?np+' police pending':''].filter(Boolean).join(' · ')}</small></span><span class="dfh-n" style="background:#EEF2FF;color:#4338CA;">${list.length}</span></span>`,
     dfTabs('agr',list,a=>a.prop,_agrRowH));
