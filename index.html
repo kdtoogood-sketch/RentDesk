@@ -2013,6 +2013,8 @@ function backProps(){vProp=null;vRoom=null;renderProps();}
 // ══════════════════════════════════════════════════════
 const BANK_FROM_DEFAULT='2026-10-01';
 const BANK_INTO=['Kanwar HUF account','Gurbani Kaur account'];
+function _intoNeeded(p,mode){ return bankOn(p)&&!!mode&&!['Cash','Salary adjustment','Advance Rent'].includes(mode); }
+function _intoSelH(id,cur,show){ return `<div class="frow1" id="${id}W" style="display:${show?'block':'none'};"><label class="flabel">Paid into *</label><select class="fselect" id="${id}" onchange="this.style.borderColor='';this.style.boxShadow=''"><option value="">— Choose account —</option>${BANK_INTO.map(o=>`<option ${cur===o?'selected':''}>${o}</option>`).join('')}</select><div style="font-size:11px;color:var(--muted);margin-top:3px;">Which account the money came into — needed for the bank check</div></div>`; }
 function bankOn(p){ return p&&(p.bankVerify===true||(p.bankVerify===undefined&&String(p.name).trim()==='798')); }
 function bankItems(){
   const from=S.bankVerifyFrom||BANK_FROM_DEFAULT, out=[];
@@ -4414,7 +4416,7 @@ function openPayment(pid,rid,defaultMonth){
   ${proofFieldH(null)}
   <div class="sa-box"><label class="sa-chk"><input type="checkbox" id="pySa" ${r.salAdjAmt?'checked':''} onchange="document.getElementById('pySaW').style.display=this.checked?'flex':'none'"> Also record part of this rent as <b>Salary adjustment</b> <span style="color:var(--muted);font-weight:400;">(cut from staff salary — no cash)</span></label>
     <div id="pySaW" style="display:${r.salAdjAmt?'flex':'none'};gap:8px;align-items:center;margin-top:6px;"><span style="font-size:12.5px;">Amount ₹</span><input class="finput" id="pySaA" type="number" style="max-width:130px;" value="${r.salAdjAmt||7500}"/></div></div>
-  ${bankOn(p)?`<div class="frow1" id="pyIntoW"><label class="flabel">Paid into</label><select class="fselect" id="pyInto"><option value="">Not sure</option>${BANK_INTO.map(o=>`<option>${o}</option>`).join('')}</select></div>`:''}
+  ${bankOn(p)?_intoSelH('pyInto','',true):''}
   <div class="frow1" id="pyRcvW" style="display:none;"><label class="flabel">Cash received by *</label><select class="fselect" id="pyRcv">${[...staffList(),'KD Taneja'].map(o=>`<option ${o===(staffList().includes(user)?user:'KD Taneja')?'selected':''}>${o}</option>`).join('')}</select><div class="fhint">Cash with staff is added to their cash in hand automatically</div></div>
   <div class="frow1"><label class="flabel">Notes <span style="color:var(--muted);font-weight:400;text-transform:none;">optional</span></label><input class="finput" id="pyNote" placeholder="Remarks"/></div>
   <div style="font-size:12px;color:var(--muted);padding:9px 12px;background:var(--bg);border-radius:8px;">💡 Short payment → balance auto carries forward · Placeholder shows month's due amount</div>`,
@@ -4437,6 +4439,7 @@ function savePayment(pid,rid){
   const _md=document.getElementById('pyMd').value;
   if(!_payLockOK(_md,(document.getElementById('pyRcv')||{}).value||user,document.getElementById('pyD').value))return;
   const _ref=refRead('pyRef',_md); if(_ref===null)return;
+  if(_intoNeeded(p,_md)&&!(document.getElementById('pyInto')||{}).value){ _formErr('pyInto','Choose which account the money came into (Paid into)'); return; }
   { const _py={id:uid(),month:mo,amount:Number(a),mode:_md,...(_ref?{ref:_ref}:{}),date:document.getElementById('pyD').value,notes:(document.getElementById('pyNote')||{}).value||'',...(_md==='Cash'?{receivedBy:(document.getElementById('pyRcv')||{}).value||user}:{}),...((_md!=='Cash'&&(document.getElementById('pyInto')||{}).value)?{into:document.getElementById('pyInto').value}:{})}; pfApply(_py,{pid,date:_py.date,what:'Rent '+((r.tenant&&r.tenant.name)||r.type)+' '+mo,amount:_py.amount}); r.payments.push(_py); }
   { const sa=document.getElementById('pySa'), saA=Number((document.getElementById('pySaA')||{}).value||0);
     if(sa&&sa.checked&&saA>0){ r.payments.push({id:uid(),month:mo,amount:saA,mode:'Salary adjustment',date:document.getElementById('pyD').value,notes:'Cut from staff salary (no cash)'}); r.salAdjAmt=saA;
@@ -4972,7 +4975,7 @@ function openDepositEntry(pid,rid,defaultMonth,kind,from){
       <select class="fselect" id="dep_mode" onchange="refModeChange('dep_ref',this.value);{const w=document.getElementById('dep_intoW');if(w)w.style.display=this.value==='Cash'?'none':'block';}{const c=document.getElementById('dep_rcvW');if(c)c.style.display=this.value==='Cash'?'block':'none';}"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div></div>
     ${refFieldH('dep_ref','Cash')}
     <div class="frow1" id="dep_rcvW"><label class="flabel">Cash received by</label><select class="fselect" id="dep_rcv">${['KD Taneja',...staffList()].map(w=>`<option>${w}</option>`).join('')}</select><div style="font-size:11px;color:var(--muted);margin-top:3px;">If ${staffList().join(' / ')} receives it, it's added to their cash in Cash &amp; Exp.</div></div>
-    ${bankOn(p)?`<div class="frow1" id="dep_intoW" style="display:none;"><label class="flabel">Paid into</label><select class="fselect" id="dep_into"><option value="">Not sure</option>${BANK_INTO.map(o=>`<option>${o}</option>`).join('')}</select></div>`:''}
+    ${bankOn(p)?_intoSelH('dep_into','',false):''}
     <div class="frow1"><label class="flabel">Notes <span style="color:var(--muted);font-weight:400;text-transform:none;">optional</span></label>
       <input class="finput" id="dep_notes" placeholder="e.g. Full security paid on move-in"/></div>`,
     `<button class="btn btn-ghost" onclick="closeM()">Cancel</button>
@@ -4999,6 +5002,7 @@ function saveDepositEntry(pid,rid){
   if(!amt){toast('❌ Enter amount');return;}
   const ref=refRead('dep_ref',mode); if(ref===null)return;
   const into=mode!=='Cash'?((document.getElementById('dep_into')||{}).value||''):'';
+  if(_intoNeeded(p,mode)&&!into){ _formErr('dep_into','Choose which account the money came into (Paid into)'); return; }
   const rcvBy=mode==='Cash'?((document.getElementById('dep_rcv')||{}).value||''):'';
   if(rcvBy&&!_cashLockOK(rcvBy,date))return;
   // pre-booked tenant whose token was typed in the booking form but never logged: log that first so nothing is lost
@@ -7525,7 +7529,7 @@ function editPayment(pid, rid, payId){
       <div><label class="flabel">Date</label><input class="finput" id="epyD" type="date" value="${py.date}"/></div>
     </div>
     ${refFieldH('epyRef',py.mode,py.ref)}
-    ${bankOn(p)?`<div class="frow1" id="epyIntoW" style="display:${py.mode==='Cash'||py.mode==='Salary adjustment'?'none':'block'};"><label class="flabel">Paid into</label><select class="fselect" id="epyInto"><option value="">Not sure</option>${BANK_INTO.map(o=>`<option ${py.into===o?'selected':''}>${o}</option>`).join('')}</select></div>`:''}
+    ${bankOn(p)?_intoSelH('epyInto',py.into||'',!(py.mode==='Cash'||py.mode==='Salary adjustment')):''}
     ${proofFieldH(py.proof)}
     <div class="frow1" id="epyRcvW" style="display:${py.mode==='Cash'?'block':'none'};"><label class="flabel">Cash received by</label><select class="fselect" id="epyRcv">${['',...staffList(),'KD Taneja'].map(o=>`<option value="${o}" ${(py.receivedBy||'')===o?'selected':''}>${o||'— not set —'}</option>`).join('')}</select></div>
     <div class="frow1"><label class="flabel">Notes</label><input class="finput" id="epyNote" value="${py.notes||''}" placeholder="Optional"/></div>`,
@@ -7541,7 +7545,9 @@ function saveEditPayment(pid, rid, payId){
   const r=((p&&p.rooms)||[]).find(x=>x.id===rid);
   const py=((r&&r.payments)||[]).find(x=>x.id===payId);
   if(!py)return;
-  { const _m=document.getElementById('epyMd').value, _rf=refRead('epyRef',_m,py.id); if(_rf===null)return; if(_rf)py.ref=_rf; else delete py.ref; }
+  { const _m=document.getElementById('epyMd').value, _rf=refRead('epyRef',_m,py.id); if(_rf===null)return;
+    if(_intoNeeded(p,_m)&&!(document.getElementById('epyInto')||{}).value){ _formErr('epyInto','Choose which account the money came into (Paid into)'); return; }
+    if(_rf)py.ref=_rf; else delete py.ref; }
   const oldMonth=py.month; // remember in case the month itself was changed
   const _was={amount:py.amount,month:py.month,mode:py.mode,date:py.date,rcv:py.receivedBy};
   if(!_payLockOK(_was.mode,_was.rcv,_was.date))return;
@@ -8978,9 +8984,10 @@ function onboardNewTenant(pid,rid){
     <div class="frow"><div><label class="flabel">Payment Date</label>
       <input class="finput" type="date" id="nt_pay_date" value="${today()}"/></div>
     <div><label class="flabel">Payment Mode</label>
-      <select class="fselect" id="nt_pay_mode" onchange="refModeChange('nt_pay_ref',this.value);{const c=document.getElementById('nt_rcvW');if(c)c.style.display=this.value==='Cash'?'block':'none';}"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div></div>
+      <select class="fselect" id="nt_pay_mode" onchange="refModeChange('nt_pay_ref',this.value);{const c=document.getElementById('nt_rcvW');if(c)c.style.display=this.value==='Cash'?'block':'none';}{const w=document.getElementById('nt_intoW');if(w)w.style.display=this.value==='Cash'?'none':'block';}"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div></div>
       <div class="frow1" id="nt_rcvW"><label class="flabel">Cash received by</label><select class="fselect" id="nt_pay_rcv">${['KD Taneja',...staffList()].map(w=>`<option>${w}</option>`).join('')}</select><div style="font-size:11px;color:var(--muted);margin-top:3px;">If ${staffList().join(' / ')} receives it, it's added to their cash in Cash &amp; Exp.</div></div>
-    ${refFieldH('nt_pay_ref','Cash')}`,
+    ${refFieldH('nt_pay_ref','Cash')}
+    ${bankOn(p)?_intoSelH('nt_into','',false):''}`,
     `<button class="btn btn-ghost" onclick="closeM();renderRoomDetail()">Cancel</button>
      <button class="btn btn-orange" onclick="saveNewTenant('${pid}','${rid}')">Save Pre-booking</button>`);
   document.getElementById('ov').dataset.keep='1';
@@ -9005,6 +9012,7 @@ function saveNewTenant(pid,rid){
   if(sameOrBeforeToday(movein)&&!confirm('Move-in date '+fd(movein)+' is today or earlier — '+name+' will show as moved in (Occupied) straight away.\n\nOK = yes, already moved in\nCancel = go back and change the date')){_formErr('nt_movein','Change the move-in date to the day the tenant moves in, then tap Save Pre-booking');return;}
   let _ntRef='';
   { const _pm=document.getElementById('nt_pay_mode').value||'Cash', _any=Number(document.getElementById('nt_sec_paid').value||0)+Number(document.getElementById('nt_adv_paid').value||0)+Number((document.getElementById('nt_tok_paid')||{}).value||0);
+    if(_any>0&&_intoNeeded(p,_pm)&&!(document.getElementById('nt_into')||{}).value){ _formErr('nt_into','Choose which account the money came into (Paid into)'); return; }
     if(_any>0){ _ntRef=refRead('nt_pay_ref',_pm); if(_ntRef===null){ _formErr('nt_pay_ref',(document.getElementById('nt_pay_ref')||{}).value?'Check the '+refLabel(_pm)+', then tap Save Pre-booking again':'Enter the '+refLabel(_pm)+' for this '+_pm+' payment, then tap Save Pre-booking'); return; } } }
   const tokenAmt=Number((r.token&&r.token.amount)||0);
   const secTotal=Number(document.getElementById('nt_sec').value||0);
@@ -9042,7 +9050,8 @@ function saveNewTenant(pid,rid){
   const advPaidNow=Number(document.getElementById('nt_adv_paid').value||0);
   const tokPaidNow=Number((document.getElementById('nt_tok_paid')||{}).value||0);
   const _ntRcv=payMode==='Cash'?((document.getElementById('nt_pay_rcv')||{}).value||''):'';
-  const _ntX=Object.assign({},_ntRef?{ref:_ntRef}:{},_ntRcv?{receivedBy:_ntRcv,inCash:staffList().includes(_ntRcv)}:{});
+  const _ntInto=payMode!=='Cash'?((document.getElementById('nt_into')||{}).value||''):'';
+  const _ntX=Object.assign({},_ntRef?{ref:_ntRef}:{},_ntRcv?{receivedBy:_ntRcv,inCash:staffList().includes(_ntRcv)}:{},_ntInto?{into:_ntInto}:{});
   if(secPaidNow>0)addDepositEntry(r,'security',secPaidNow,payDate,payMode,'Collected at pre-booking',_ntX);
   if(advPaidNow>0)addDepositEntry(r,'advance',advPaidNow,payDate,payMode,'Collected at pre-booking',_ntX);
   if(tokenAmt>0&&!depositLedgerTotal(r,'token'))addDepositEntry(r,'token',tokenAmt,(r.token&&r.token.tokenDate)||today(),'Cash','Token amount');
