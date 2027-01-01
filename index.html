@@ -8964,6 +8964,8 @@ function confirmVacating(pid,rid){
 
   // Archive tenant
   try{_settleLegacyDocs(p,r);}catch(e){}
+  { const fn=_firstName(r.tenant&&r.tenant.name);      // their lease is closed on the vacating date
+    (S.leases||[]).forEach(l=>{ if(l.roomId===rid&&!['renewed','closed','draft'].includes(l.status)&&_firstName(l.lesseeName)===fn&&String(l.leaseStart||'')<=String(vDate)){ l.status='closed'; l.closedOn=vDate; l.closedReason='vacated'; } }); }
   if(!S.pastTenants)S.pastTenants=[];
   const cm=mk();
   const totalRentCollected=(r.payments||[]).reduce((s,x)=>s+Number(x.amount||0),0);
@@ -9399,6 +9401,7 @@ function clearToken(pid,rid){
 
 
 // ── SETTINGS ──
+const APP_VERSION='2 Jan 2027 · ID pages';   // change with every update, so the phone shows whether it has the latest
 function renderSettings(){
   curTab='settings';
   const mc=document.getElementById('mc');
@@ -9409,7 +9412,8 @@ function renderSettings(){
   if(!S.activityLog)S.activityLog=[];
   const logs=S.activityLog;
   mc.innerHTML=`
-  <div style="font-family:inherit;font-size:18px;font-weight:700;margin-bottom:18px;">⚙️ Settings</div>
+  <div style="font-family:inherit;font-size:18px;font-weight:700;margin-bottom:4px;">⚙️ Settings</div>
+  <div style="font-size:11.5px;color:var(--muted);margin-bottom:16px;">App version: <b>${APP_VERSION}</b> — if this is older than the latest update, open the app once in Chrome and pull down to refresh</div>
   ${dataSizeCardH()}
   ${docsStorageCardH()}
   ${isAdmin?driveCardH():''}
@@ -9487,11 +9491,25 @@ function toWords(n){const w=numToWords(n).trim();return w?w+' Only':'';}
 
 // ── LEASE STATUS HELPERS ──
 // A lease deed is "expired" when its end date has passed and it hasn't been renewed or closed.
+// A lease whose tenant has vacated that room (a past-tenant record with the same first name, vacated on/after the
+// lease start) counts as closed — older leases were never closed when the tenant left. Nothing is changed in the data.
+function _firstName(s){ return String(s||'').toLowerCase().replace(/^(mr|mrs|ms|miss|dr)\.?\s+/,'').trim().split(/\s+/)[0]||''; }
+function _leaseVacatedOn(l){
+  if(!l||!l.roomId||!l.lesseeName)return '';
+  const fn=_firstName(l.lesseeName); if(!fn)return '';
+  const t=(S.pastTenants||[]).filter(x=>x.roomId===l.roomId&&x.vacatingDate&&_firstName(x.name)===fn&&String(x.vacatingDate)>=String(l.leaseStart||'')).sort((a,b)=>String(b.vacatingDate).localeCompare(String(a.vacatingDate)))[0];
+  if(!t)return '';
+  // moved back into the same room later → still theirs
+  const p=(S.properties||[]).find(x=>x.id===l.propertyId), r=p&&(p.rooms||[]).find(x=>x.id===l.roomId), cur=r&&r.tenant;
+  if(cur&&_firstName(cur.name)===fn&&String(cur.moveInDate||'')>String(t.vacatingDate))return '';
+  return t.vacatingDate;
+}
 function leaseState(l){
   if(!l)return'active';
   if(l.status==='draft')return'draft';
   if(l.status==='renewed')return'renewed';
   if(l.status==='closed')return'closed';
+  if(_leaseVacatedOn(l))return'closed';
   const d=l.leaseEnd?dl(l.leaseEnd):null;
   if(l.status==='expired'||(d!==null&&d<0))return'expired';
   if(d!==null&&d<=30)return'expiring';
@@ -9504,7 +9522,7 @@ function leaseStatusBadge(l){
   if(st==='expired')return`<span class="lease-status-urgent">🚨 EXPIRED</span>`;
   if(st==='expiring')return`<span class="lease-status-soon">⏳ ${d===0?'Ends today':'Expiring'}</span>`;
   if(st==='renewed')return`<span class="lease-status-renewed">Renewed</span>`;
-  if(st==='closed')return`<span class="lease-status-closed">Closed</span>`;
+  if(st==='closed'){ const v=l.status==='closed'?(l.closedOn||''):_leaseVacatedOn(l); return`<span class="lease-status-closed">${v?'Vacated '+fd(v):'Closed'}</span>`; }
   return`<span class="lease-status-active">Active</span>`;
 }
 function _addMonthsEnd(start,months){
@@ -11078,7 +11096,7 @@ function _leaseIdItems(L){                       // → [{key,person,role,label,
     fs.forEach((f,i)=>out.push({key:pp.key+'|'+dk+'|'+i,person:pp.name,role:pp.role,label:dt.label+(fs.length>1?' ('+(i+1)+')':''),f})); }));
   return out;
 }
-let _ipL=null;
+let _ipL=null, _ipPics={}, _ipPicsReady=false;
 function printLeaseDeed(){
   const L=_collectLeaseSafe(); _ipL=L;
   const items=_leaseIdItems(L);
@@ -11092,9 +11110,14 @@ function printLeaseDeed(){
     </div>
     <div id="ipCount" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
     <div style="font-size:11px;color:var(--muted);margin-top:8px;">Your choice is remembered for this lease. The Word copy never has ID pages.</div>`,
-    `<button class="btn btn-ghost" onclick="closeM()">Cancel</button><button class="btn btn-orange" onclick="_ipGo()">🖨️ Print / PDF</button>`);
+    `<button class="btn btn-ghost" onclick="closeM()">Cancel</button><button class="btn btn-orange" id="ipGoBtn" onclick="_ipGo()" disabled>⏳ Loading IDs…</button>`);
   { const o=document.getElementById('ov'); if(o)o.style.zIndex='9000'; }   // above the lease editor
   _ipCount();
+  // The ID pictures are loaded NOW, while this screen is open: on a phone the print page opens on top of the app,
+  // and the app then pauses — so everything must be ready before Print is tapped.
+  const tok=_ipPics={}; _ipPicsReady=false;
+  _leaseIdLoadPics(items,tok).then(()=>{ if(_ipPics!==tok)return; _ipPicsReady=true; const b=document.getElementById('ipGoBtn'); if(b){ b.disabled=false; b.textContent='🖨️ Print / PDF'; } })
+    .catch(e=>{ console.error(e); if(_ipPics!==tok)return; _ipPicsReady=true; const b=document.getElementById('ipGoBtn'); if(b){ b.disabled=false; b.textContent='🖨️ Print / PDF'; } toast('⚠️ Some ID pictures could not be loaded',4000); });
 }
 function _ipAll(on){ const l=document.getElementById('ipList'); if(l){ l.style.opacity=on?'':'.4'; l.style.pointerEvents=on?'':'none'; } _ipCount(); }
 function _ipCount(){
@@ -11107,15 +11130,13 @@ function _ipGo(){
   if(_curLeaseId){ const l=(S.leases||[]).find(x=>x.id===_curLeaseId); if(l){ l.idPrintOff=off; l.idPrintSkip=skipK; sched(); } }
   const L=_ipL||{}; const pick=off?[]:_leaseIdItems(L).filter(i=>!skipK.includes(i.key));
   closeM();
-  // the print window must open straight from this tap (pop-up rule); the ID pages are added once loaded
-  let w=null; if(pick.length){ try{ w=window.open('','_blank'); if(w)w.document.write('<p style="font-family:sans-serif;padding:24px;color:#555;">Preparing the deed and ID pages…</p>'); }catch(e){ w=null; } }
-  if(!pick.length){ _printLeaseDeedNow(null); return; }
-  _leaseIdPagesHTML(pick).then(html=>_printLeaseDeedNow(html,w)).catch(e=>{ console.error(e); toast('⚠️ Could not load the ID pictures — printing the deed without them',5000); _printLeaseDeedNow(null,w); });
+  const pics=[]; pick.forEach(i=>(_ipPics[i.key]||[]).forEach(p=>pics.push(p)));
+  _printLeaseDeedNow(pics.length?_leaseIdPagesFromPics(pics):null);       // all in this tap — nothing waits
 }
-// each ID picture (or each page of an ID PDF), two to a row, a few rows to a page
-async function _leaseIdPagesHTML(items){
-  const pics=[];
+// load each ID picture (or each page of an ID PDF) into store[key]=[{person,role,label,src,tall}]
+async function _leaseIdLoadPics(items,store){
   for(const it of items){
+    const pics=store[it.key]=[];
     const d=await _getFileData(it.f); if(!d)continue;
     if(String(d).startsWith('data:application/pdf')){
       await _ensurePdfJs(); const pdf=await window.pdfjsLib.getDocument({data:_dataUrlToU8(d)}).promise;
@@ -11127,6 +11148,10 @@ async function _leaseIdPagesHTML(items){
       pics.push({person:it.person,role:it.role,label:it.label,src:d,tall:r>1.15});
     }
   }
+  return store;
+}
+// ID pages: cards two to a row, four to a page; a tall scan (a whole sheet) gets a page of its own
+function _leaseIdPagesFromPics(pics){
   if(!pics.length)return '';
   // a tall page (a scan of a whole sheet) gets a page of its own; cards go four to a page
   const pages=[]; let cur=[], used=0;
@@ -11138,7 +11163,7 @@ async function _leaseIdPagesHTML(items){
   return pages.map((pg,k)=>`<div class="lease-id-page" style="page-break-before:always;break-before:page;font-family:'Times New Roman',Times,serif;">
       <h4 style="font-size:14px;text-align:center;text-decoration:underline;margin:0 0 12px;">ID Proofs${pages.length>1?' ('+(k+1)+' of '+pages.length+')':''}</h4>${pg.map(cell).join('')}</div>`).join('');
 }
-function _printLeaseDeedNow(idPagesHtml,win){
+function _printLeaseDeedNow(idPagesHtml,win){   // win: kept for callers that already opened a window
   const bail=m=>{ toast(m); try{ if(win)win.close(); }catch(e){} };
   const pv=document.getElementById('loPreview');
   if(!pv){bail('No deed to print');return;}
