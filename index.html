@@ -6862,7 +6862,29 @@ async function _getFileData(f){
   }
   _docMem[k]=data; return data;
 }
-function _delFileData(f){ if(f.ref){ for(let i=0;i<(f.n||1);i++)deleteDocFromFS('f',f.ref+'_'+i); } else if(f.lr)deleteDocFromFS(f.lr,f.lk); }
+// ── Full-quality originals for Drive ──
+// The app keeps a smaller copy (quick to open). The untouched original stays on THIS phone (IndexedDB) only
+// until its Drive copy is done, then it is removed. Drive jobs are queued on the uploading phone, so it has it.
+const ORIG_MAX=25*1048576;
+let _origDbP=null;
+function _origDb(){
+  if(_origDbP)return _origDbP;
+  _origDbP=new Promise((res,rej)=>{ try{ const r=indexedDB.open('rentdesk_originals',1); r.onupgradeneeded=()=>r.result.createObjectStore('f'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }catch(e){ rej(e); } });
+  _origDbP.catch(()=>{ _origDbP=null; }); return _origDbP;
+}
+async function _origPut(ref,file){
+  if(!file||file.size>ORIG_MAX||!driveOn())return false;
+  try{ const db=await _origDb(); await new Promise((res,rej)=>{ const tx=db.transaction('f','readwrite'); tx.objectStore('f').put({blob:file,name:file.name||'',mime:file.type||'',at:Date.now()},ref); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); return true; }
+  catch(e){ console.warn('original not kept',e); return false; }
+}
+async function _origGet(ref){ try{ const db=await _origDb(); return await new Promise(res=>{ const rq=db.transaction('f').objectStore('f').get(ref); rq.onsuccess=()=>res(rq.result||null); rq.onerror=()=>res(null); }); }catch(e){ return null; } }
+async function _origDel(ref){ try{ const db=await _origDb(); await new Promise(res=>{ const tx=db.transaction('f','readwrite'); tx.objectStore('f').delete(ref); tx.oncomplete=res; tx.onerror=res; }); }catch(e){} }
+function _origExt(o){ const m=String(o.mime||'').toLowerCase(), n=String(o.name||'').toLowerCase();
+  if(m.includes('pdf')||/\.pdf$/.test(n))return '.pdf'; const x=(n.match(/\.(jpe?g|png|webp|heic|heif)$/)||[])[0];
+  if(x)return x==='.jpeg'?'.jpg':x; if(m.includes('png'))return '.png'; if(m.includes('heic'))return '.heic'; if(m.includes('webp'))return '.webp'; return '.jpg'; }
+function _origMime(o){ const e=_origExt(o); return ({'.pdf':'application/pdf','.png':'image/png','.webp':'image/webp','.heic':'image/heic','.heif':'image/heif'})[e]||'image/jpeg'; }
+function _blobToDataUrl(b,mime){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).replace(/^data:[^;,]*/,'data:'+mime)); fr.onerror=()=>rej(fr.error); fr.readAsDataURL(b); }); }
+function _delFileData(f){ if(f.ref)_origDel(f.ref); if(f.ref){ for(let i=0;i<(f.n||1);i++)deleteDocFromFS('f',f.ref+'_'+i); } else if(f.lr)deleteDocFromFS(f.lr,f.lk); }
 
 // ── shrinking ──
 function _readAsDataURL(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=e=>res(e.target.result); fr.onerror=rej; fr.readAsDataURL(file); }); }
@@ -6985,7 +7007,7 @@ async function handleDocUpload(event){
     const isImg=(file.type||'').startsWith('image/')||/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
     if(!isPdf&&!isImg){toast('❌ '+file.name+': please use a PDF or photo');continue;}
     try{
-      let data, mime, name=file.name;
+      let data, mime, name=file.name, shrunk=true;
       if(isImg){
         toast('⏳ Shrinking '+file.name+'…',8000);
         data=await _shrinkPhoto(file);
@@ -6993,10 +7015,10 @@ async function handleDocUpload(event){
         mime='image/jpeg'; name=name.replace(/\.(heic|heif|png|webp)$/i,'.jpg');
       }else{
         if(file.size>15*1048576){toast('❌ '+file.name+' is over 15 MB — scan it in "document" mode and try again',6000);continue;}
-        data=await _readAsDataURL(file); mime='application/pdf';
+        data=await _readAsDataURL(file); mime='application/pdf'; shrunk=false;
         if(file.size>2*1048576){
           toast('⏳ Shrinking big PDF…',15000);
-          try{ const s=await _shrinkPdf(data,(i,n)=>toast('⏳ Shrinking PDF — page '+i+' of '+n+'…',15000)); if(s&&s.length<data.length)data=s; }catch(e){}
+          try{ const s=await _shrinkPdf(data,(i,n)=>toast('⏳ Shrinking PDF — page '+i+' of '+n+'…',15000)); if(s&&s.length<data.length){ data=s; shrunk=true; } }catch(e){}
         }
         if(data.length>14000000){toast('❌ '+file.name+' is still over 10 MB after shrinking',6000);continue;}
       }
@@ -7004,6 +7026,8 @@ async function handleDocUpload(event){
       const put=await _putFileData(data,name,mime);
       if(!put){toast('❌ Upload failed — check internet and try again',5000);continue;}
       const meta={ref:put.ref,n:put.n,name,size:Math.round(data.length*0.75),bytes:data.length,mime,at:new Date().toISOString(),by:user||''};
+      if(!shrunk)meta.dfull=true;                               // the app's copy IS the original
+      else if(await _origPut(put.ref,file))meta.orig=1;         // full-quality original kept on this phone → Drive
       if(tg.docKey==='lease_deed'){ const per=_leasePeriodFor(tg.ctx); if(per){ meta.period=per; meta.label='Lease Deed '+fd(per.start)+' – '+fd(per.end)+(files.length>1?' (part '+(done+1)+')':''); } }
       const h=_ctxHolder(tg.ctx);                              // look the tenant up again AFTER the upload (data may have refreshed)
       if(!h){ toast('❌ Tenant not found after upload'); continue; }
@@ -7288,15 +7312,17 @@ async function driveFlush(){
         if(job.type==='file'){
           f=_findFile(loc.h,job.person,job.docKey,job.ref);
           if(!f)continue;                                                // file deleted before backup
-          const data=await _getFileData(f);
+          const o=f.ref?await _origGet(f.ref):null;            // full-quality original, if this phone still has it
+          const data=(o&&o.blob)?await _blobToDataUrl(o.blob,_origMime(o)):await _getFileData(f);
           if(!data){ const e=new Error('Could not load '+(f.name||'file')+' from the app'); e.missing=true; throw e; }
           const dt=DOC_TYPES.find(d=>d.key===job.docKey)||{label:job.docKey};
           const pp=_docPersons(loc.h,loc.past?(loc.h.coTenants||[]):_roomCo(loc.r)).find(x=>x.key===job.person);
-          const ext=(f.mime||'').includes('pdf')?'.pdf':'.jpg';
+          const ext=(o&&o.blob)?_origExt(o):(f.mime||'').includes('pdf')?'.pdf':'.jpg';
           const fileName=(job.person==='main'?'':'Co-tenant '+((pp&&pp.name)||'')+' – ')+(f.label?f.label:dt.label.split(' /')[0]+' – '+String(f.name||'file').replace(/\.[a-z0-9]+$/i,''))+ext;
           window._lastEdit=Date.now();                              // hold off background refresh while uploading
           await _drivePost({action:'file',tenant,fileName,data});
-          { const cur=_findByTkey(job.tkey); const cf=cur&&_findFile(cur.h,job.person,job.docKey,job.ref); (cf||f).drive='done'; } dirty=true;
+          { const cur=_findByTkey(job.tkey); const cf=cur&&_findFile(cur.h,job.person,job.docKey,job.ref); const t=cf||f; t.drive='done'; if(o&&o.blob){ t.dfull=true; delete t.orig; } }
+          if(o)_origDel(f.ref); dirty=true;
         }else{
           const pd=_profileData(loc);
           window._lastEdit=Date.now();
@@ -7422,7 +7448,7 @@ function driveCardH(){
   const c=S.driveCfg||{};
   return `<div class="card" style="margin-bottom:16px;"><div class="card-head"><div class="card-title">☁️ Google Drive backup</div>${driveOn()?'<span class="badge badge-grn">On</span>':'<span class="badge" style="background:#F3F4F6;color:var(--muted);">Off</span>'}</div>
     <div class="card-body">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5;">Every document and a Tenant Profile PDF are copied to <b>tenantupload@gmail.com</b> → Drive → <b>RentDesk Tenants</b> → a folder for each property → a folder for each tenant (past tenants in a "Past Tenants" folder inside the property). Deleting in the app never deletes the Drive copy.</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5;">Every document and a Tenant Profile PDF are copied to <b>tenantupload@gmail.com</b> → Drive → <b>RentDesk Tenants</b> → a folder for each property → a folder for each tenant (past tenants in a "Past Tenants" folder inside the property). Deleting in the app never deletes the Drive copy.<br/>📸 Drive gets the <b>original, full-quality file</b> — the app keeps a smaller copy so it opens fast. The phone that uploaded it holds the original until Drive has it.</div>
       <div class="frow1"><label class="flabel">Drive script link</label><input class="finput" id="drv_url" value="${_escHtml(_drvDraft.url!=null?_drvDraft.url:(c.url||''))}" oninput="_drvDraft.url=this.value" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="none" spellcheck="false"/></div>
       <div class="frow1"><label class="flabel" style="display:flex;justify-content:space-between;">Secret key (same as in the script) <a href="#" style="color:var(--orange);text-transform:none;letter-spacing:0;" onclick="const i=document.getElementById('drv_key');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'show':'hide';return false;">show</a></label><input class="finput" id="drv_key" type="password" value="${_escHtml(_drvDraft.key!=null?_drvDraft.key:(c.key||''))}" oninput="_drvDraft.key=this.value" placeholder="e.g. kd-rent-7x29" autocomplete="off" autocapitalize="none" spellcheck="false"/></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
