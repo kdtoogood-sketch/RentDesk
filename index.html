@@ -11064,12 +11064,87 @@ function _deedBalancer(doc){
   return{base:base,pick:pick};
 }
 
+// ══ ID proofs at the end of the printed deed ══
+// The tenant's and co-tenants' uploaded IDs (Aadhaar, PAN, office ID) can be added as pages after the deed.
+// Print first asks what to include; the choice is kept on the lease: idPrintOff=true → none · idPrintSkip=[keys] → left out.
+const LEASE_ID_DOCS=['aadhaar','pan','office_id'];
+function _leaseIdItems(L){                       // → [{key,person,role,label,f}]
+  const p=(S.properties||[]).find(x=>x.id===L.propertyId), r=p&&(p.rooms||[]).find(x=>x.id===L.roomId);
+  let h=r?_docHolder(r):null, co=r?_roomCo(r):[];
+  if(!h&&L.roomId){ const pt=(S.pastTenants||[]).filter(t=>t.roomId===L.roomId&&_slug(t.name)===_slug(L.lesseeName)).pop(); if(pt){ h=pt; co=pt.coTenants||[]; } }
+  if(!h)return [];
+  const out=[];
+  _docPersons(h,co).forEach(pp=>LEASE_ID_DOCS.forEach(dk=>{ const dt=DOC_TYPES.find(d=>d.key===dk)||{label:dk}, fs=_slot(h,pp.key,dk);
+    fs.forEach((f,i)=>out.push({key:pp.key+'|'+dk+'|'+i,person:pp.name,role:pp.role,label:dt.label+(fs.length>1?' ('+(i+1)+')':''),f})); }));
+  return out;
+}
+let _ipL=null;
 function printLeaseDeed(){
+  const L=_collectLeaseSafe(); _ipL=L;
+  const items=_leaseIdItems(L);
+  if(!items.length){ _printLeaseDeedNow(null); return; }
+  const skip=new Set(L.idPrintSkip||[]), off=!!L.idPrintOff, people=[...new Set(items.map(i=>i.person+'\u0001'+i.role))];
+  openM('🖨️ What to include',`<label style="display:flex;gap:10px;align-items:center;font-size:14px;font-weight:700;padding:4px 0 10px;cursor:pointer;border-bottom:1px solid var(--border);">
+      <input type="checkbox" id="ipAll" ${off?'':'checked'} onchange="_ipAll(this.checked)" style="width:20px;height:20px;"/> 🪪 Add ID proofs at the end of the deed</label>
+    <div id="ipList" style="${off?'opacity:.4;pointer-events:none;':''}margin-top:8px;">
+      ${people.map(pk=>{ const [nm,role]=pk.split('\u0001'); return `<div style="margin-bottom:10px;"><div style="font-size:12.5px;font-weight:700;margin-bottom:4px;">${_escHtml(role)}: ${_escHtml(nm)}</div>
+        ${items.filter(i=>i.person===nm&&i.role===role).map(it=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 0 5px 6px;cursor:pointer;"><input type="checkbox" class="ipItem" data-k="${_escHtml(it.key)}" ${skip.has(it.key)?'':'checked'} onchange="_ipCount()" style="width:18px;height:18px;"/> ${_escHtml(it.label)}${(it.f.mime||'').includes('pdf')?' <span style="font-size:11px;color:var(--muted);">(PDF)</span>':''}</label>`).join('')}</div>`; }).join('')}
+    </div>
+    <div id="ipCount" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+    <div style="font-size:11px;color:var(--muted);margin-top:8px;">Your choice is remembered for this lease. The Word copy never has ID pages.</div>`,
+    `<button class="btn btn-ghost" onclick="closeM()">Cancel</button><button class="btn btn-orange" onclick="_ipGo()">🖨️ Print / PDF</button>`);
+  { const o=document.getElementById('ov'); if(o)o.style.zIndex='9000'; }   // above the lease editor
+  _ipCount();
+}
+function _ipAll(on){ const l=document.getElementById('ipList'); if(l){ l.style.opacity=on?'':'.4'; l.style.pointerEvents=on?'':'none'; } _ipCount(); }
+function _ipCount(){
+  const all=document.getElementById('ipAll'), box=[...document.querySelectorAll('.ipItem')], n=box.filter(b=>b.checked).length, el=document.getElementById('ipCount'); if(!el)return;
+  el.textContent=!all||!all.checked?'No ID pages will be added.':(n?n+' of '+box.length+' ID document'+(box.length===1?'':'s')+' will be added.':'Nothing ticked — no ID pages will be added.');
+}
+function _ipGo(){
+  const all=document.getElementById('ipAll'), off=!(all&&all.checked), skipK=[...document.querySelectorAll('.ipItem')].filter(b=>!b.checked).map(b=>b.dataset.k);
+  if(_leaseDraftBase){ _leaseDraftBase.idPrintOff=off; _leaseDraftBase.idPrintSkip=skipK; }
+  if(_curLeaseId){ const l=(S.leases||[]).find(x=>x.id===_curLeaseId); if(l){ l.idPrintOff=off; l.idPrintSkip=skipK; sched(); } }
+  const L=_ipL||{}; const pick=off?[]:_leaseIdItems(L).filter(i=>!skipK.includes(i.key));
+  closeM();
+  // the print window must open straight from this tap (pop-up rule); the ID pages are added once loaded
+  let w=null; if(pick.length){ try{ w=window.open('','_blank'); if(w)w.document.write('<p style="font-family:sans-serif;padding:24px;color:#555;">Preparing the deed and ID pages…</p>'); }catch(e){ w=null; } }
+  if(!pick.length){ _printLeaseDeedNow(null); return; }
+  _leaseIdPagesHTML(pick).then(html=>_printLeaseDeedNow(html,w)).catch(e=>{ console.error(e); toast('⚠️ Could not load the ID pictures — printing the deed without them',5000); _printLeaseDeedNow(null,w); });
+}
+// each ID picture (or each page of an ID PDF), two to a row, a few rows to a page
+async function _leaseIdPagesHTML(items){
+  const pics=[];
+  for(const it of items){
+    const d=await _getFileData(it.f); if(!d)continue;
+    if(String(d).startsWith('data:application/pdf')){
+      await _ensurePdfJs(); const pdf=await window.pdfjsLib.getDocument({data:_dataUrlToU8(d)}).promise;
+      for(let i=1;i<=Math.min(pdf.numPages,4);i++){ const pg=await pdf.getPage(i), v1=pg.getViewport({scale:1}), vp=pg.getViewport({scale:Math.min(2.2,1500/Math.max(v1.width,v1.height))});
+        const c=document.createElement('canvas'); c.width=vp.width; c.height=vp.height; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+        await pg.render({canvasContext:g,viewport:vp}).promise; pics.push({person:it.person,role:it.role,label:it.label+(pdf.numPages>1?' – page '+i:''),src:c.toDataURL('image/jpeg',0.85),tall:c.height>c.width*1.15}); }
+    } else {
+      const r=await new Promise(res=>{ const im=new Image(); im.onload=()=>res(im.height/im.width); im.onerror=()=>res(0.63); im.src=d; });
+      pics.push({person:it.person,role:it.role,label:it.label,src:d,tall:r>1.15});
+    }
+  }
+  if(!pics.length)return '';
+  // a tall page (a scan of a whole sheet) gets a page of its own; cards go four to a page
+  const pages=[]; let cur=[], used=0;
+  pics.forEach(p=>{ const w=p.tall?4:1; if(used+w>4){ pages.push(cur); cur=[]; used=0; } cur.push(p); used+=w; });
+  if(cur.length)pages.push(cur);
+  const cell=p=>`<div style="display:inline-block;vertical-align:top;width:${p.tall?'100%':'49%'};box-sizing:border-box;padding:0 6px 14px 0;">
+      <div style="font-size:11px;font-weight:700;margin-bottom:4px;">${_escHtml(p.role)}: ${_escHtml(p.person)} — ${_escHtml(p.label)}</div>
+      <img src="${p.src}" style="width:100%;height:${p.tall?'215mm':'85mm'};object-fit:contain;border:1px solid #ccc;display:block;"/></div>`;
+  return pages.map((pg,k)=>`<div class="lease-id-page" style="page-break-before:always;break-before:page;font-family:'Times New Roman',Times,serif;">
+      <h4 style="font-size:14px;text-align:center;text-decoration:underline;margin:0 0 12px;">ID Proofs${pages.length>1?' ('+(k+1)+' of '+pages.length+')':''}</h4>${pg.map(cell).join('')}</div>`).join('');
+}
+function _printLeaseDeedNow(idPagesHtml,win){
+  const bail=m=>{ toast(m); try{ if(win)win.close(); }catch(e){} };
   const pv=document.getElementById('loPreview');
-  if(!pv){toast('No deed to print');return;}
+  if(!pv){bail('No deed to print');return;}
   const deedEl=pv.querySelector('.deed-wrap');
-  if(!deedEl){toast('No deed content to print');return;}
-  { const Lp=_collectLease(); if(Lp.stampPaper==='file'&&Lp.stampRef&&!_stampData(Lp)){ _loadStamp(Lp.stampRef); toast('⏳ Stamp paper is still loading — tap Print again in a moment'); return; } }
+  if(!deedEl){bail('No deed content to print');return;}
+  { const Lp=_collectLease(); if(Lp.stampPaper==='file'&&Lp.stampRef&&!_stampData(Lp)){ _loadStamp(Lp.stampRef); bail('⏳ Stamp paper is still loading — tap Print again in a moment'); return; } }
 
   const clone=deedEl.cloneNode(true);
   clone.style.maxWidth='none';
@@ -11085,11 +11160,12 @@ function printLeaseDeed(){
     +'<style>'+css+'</style>'
     +'</head><body>'
     +clone.outerHTML
+    +(idPagesHtml||'')
     +'<script>'+_deedBalancer.toString()+';(function(){var go=function(){try{_deedBalancer(document);}catch(e){}setTimeout(function(){window.focus();window.print();},300);};'
     +'if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){setTimeout(go,150);});else setTimeout(go,500);})();<\/script>'
     +'</body></html>';
   try{
-    const w=window.open('','_blank');
+    const w=win||window.open('','_blank');
     if(w){
       w.document.open();
       w.document.write(printHtml);
