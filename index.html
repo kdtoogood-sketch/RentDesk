@@ -9401,7 +9401,7 @@ function clearToken(pid,rid){
 
 
 // ── SETTINGS ──
-const APP_VERSION='2 Jan 2027 · ID pages';   // change with every update, so the phone shows whether it has the latest
+const APP_VERSION='2 Jan 2027 · leases in site order';   // change with every update, so the phone shows whether it has the latest
 function renderSettings(){
   curTab='settings';
   const mc=document.getElementById('mc');
@@ -10136,6 +10136,16 @@ function renderLease(){
     return (a.leaseEnd||'9999').localeCompare(b.leaseEnd||'9999');
   });
   const cur=sorted.filter(l=>{ const st=leaseState(l); if(st==='renewed'||st==='closed')return false; if(st==='draft'&&l.renewedFrom&&curIds.has(l.renewedFrom))return false; return true; });
+  // Current leases in the same order as the Properties tab: site by site, then room by room (leases not linked to a room go last)
+  { const pI={}, rI={}, rP={};
+    (S.properties||[]).forEach((p,i)=>{ pI[p.id]=i; sortRooms(p.rooms||[]).forEach((r,j)=>{ rI[r.id]=j; rP[r.id]=i; }); });
+    // a lease whose room link is missing (older leases) is placed by its unit number, e.g. "1 RK #401" → room 401 of that site
+    const unitOf=l=>String(l.unitName||l.propUnit||'').split('#').pop().trim().toLowerCase();
+    const byUnit=l=>{ const u=unitOf(l); if(!u)return null; const hits=[];
+      (S.properties||[]).forEach(p=>{ if(l.propertyId&&p.id!==l.propertyId)return; (p.rooms||[]).forEach(r=>{ if(String(r.unitNo||'').trim().toLowerCase()===u)hits.push(r.id); }); });
+      return hits.length===1?hits[0]:null; };
+    const key=l=>{ const rid=rP[l.roomId]!=null?l.roomId:byUnit(l); const pi=rid!=null&&rP[rid]!=null?rP[rid]:(pI[l.propertyId]!=null?pI[l.propertyId]:9999); const ri=rid!=null&&rI[rid]!=null?rI[rid]:9999; return [pi,ri]; };
+    cur.sort((a,b)=>{ const ka=key(a), kb=key(b); return (ka[0]-kb[0])||(ka[1]-kb[1])||String(a.leaseStart||'').localeCompare(String(b.leaseStart||''))||String(a.lesseeName||'').localeCompare(String(b.lesseeName||'')); }); }
   const past=sorted.filter(l=>['renewed','closed'].includes(leaseState(l)));
   const inAlert=new Set(allLeaseAlerts().filter(a=>a.kind==='deed').map(a=>a.leaseId));
   const curF=cur.filter(l=>_lsQ?_lsMatch(l):!inAlert.has(l.id)), pastF=past.filter(_lsMatch);
