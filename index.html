@@ -173,6 +173,15 @@ button{cursor:pointer;}
   .lo-actions .lo-close{display:none;} /* the ← Back button does the same on phones */
 }
 .lo-body{flex:1;display:flex;overflow:hidden;}
+.lo-tabs{display:flex;background:var(--white);border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;}
+.lo-tab{flex:1;min-width:max-content;padding:11px 14px;border:none;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--muted);border-bottom:2.5px solid transparent;cursor:pointer;white-space:nowrap;}
+.lo-tab.on{color:var(--orange);border-bottom-color:var(--orange);}
+.lo-docs{display:none;flex:1;overflow-y:auto;padding:16px;background:var(--bg);}
+.lo-docs-in{max-width:640px;margin:0 auto;}
+#leaseOverlay.lo-m-preview .lo-form{display:none;}
+#leaseOverlay.lo-m-preview .lo-preview{display:block;max-height:none;}
+#leaseOverlay.lo-m-docs .lo-form,#leaseOverlay.lo-m-docs .lo-preview{display:none;}
+#leaseOverlay.lo-m-docs .lo-docs{display:block;}
 .lo-form{width:380px;flex-shrink:0;overflow-y:auto;padding:16px;background:var(--bg);border-right:1px solid var(--border);}
 .lo-preview{flex:1;overflow-y:auto;padding:24px 32px;background:#fff;}
 @media(max-width:800px){
@@ -872,9 +881,15 @@ button,.bn-item,.tap-row,a,label,summary,select,[onclick]{touch-action:manipulat
     </div>
   </div>
   <div id="renewalBanner" class="renewal-banner lo-banner" style="display:none;"></div>
+  <div class="lo-tabs" id="loTabs">
+    <button type="button" class="lo-tab on" data-t="details" onclick="loTab('details')">📝 Details</button>
+    <button type="button" class="lo-tab" data-t="preview" onclick="loTab('preview')">👁 Preview</button>
+    <button type="button" class="lo-tab" data-t="docs" onclick="loTab('docs')">📎 Documents<span id="loDocsN"></span></button>
+  </div>
   <div class="lo-body">
     <div class="lo-form" id="loForm"><!-- injected by openLeaseDeed --></div>
     <div class="lo-preview" id="loPreview"><!-- live deed --></div>
+    <div class="lo-docs" id="loDocs"></div>
   </div>
 </div>
 
@@ -6796,7 +6811,7 @@ function _roomCo(r){ return (r.coTenants&&r.coTenants.length?r.coTenants:((r.tok
 function _slot(h,pk,dk){ return ((((h||{}).docs||{})[pk]||{})[dk])||[]; }
 function _hasDoc(h,pk,dk){ return _slot(h,pk,dk).length>0; }
 function _isoDay(s){ return String(s||'').slice(0,10); }
-function _minusDays(d,n){ if(!d)return ''; const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()-n); return x.toISOString().slice(0,10); }
+function _minusDays(d,n){ if(!d)return ''; const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()-n); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); }   // local date (toISOString was a day early in India)
 
 // Move old room-based uploads (r.docs) onto the right person: the current tenant if uploaded after they
 // booked/moved in, otherwise the past tenant who lived there at the time. Runs once per room, silently.
@@ -6946,6 +6961,29 @@ function _kb(b){ b=Number(b||0); return b>=1048576?(b/1048576).toFixed(1)+' MB':
 let _docCtx=null,_docPerson='main';
 function openDocs(pid,rid,person){ _openDocsCtx({kind:'room',pid,rid},person); }
 function openPastDocs(tid,person){ _openDocsCtx({kind:'past',tid},person); }
+// ── lease screen tabs: Details (form + live deed) · Preview (the whole deed) · Documents (the tenant's files) ──
+let _loMode='details', _docsInPanel=false;
+function loTab(m){
+  _loMode=m; const ov=document.getElementById('leaseOverlay'); if(!ov)return;
+  ov.classList.toggle('lo-m-preview',m==='preview'); ov.classList.toggle('lo-m-docs',m==='docs');
+  document.querySelectorAll('#loTabs .lo-tab').forEach(b=>b.classList.toggle('on',b.dataset.t===m));
+  _docsInPanel=m==='docs';
+  if(m==='preview'){ try{ _livePreview(); }catch(e){} const pv=document.getElementById('loPreview'); if(pv)pv.scrollTop=0; }
+  if(m==='docs')_loRenderDocs();
+}
+function _loLease(){ try{ const L=_collectLeaseSafe(); return L&&L.lesseeName?L:(_curLeaseId?(S.leases||[]).find(x=>x.id===_curLeaseId):null); }catch(e){ return null; } }
+function _loRenderDocs(){
+  const box=document.getElementById('loDocs'); if(!box)return;
+  const L=_loLease(), ctx=L&&_leaseDocCtx(L);
+  if(!ctx){ box.innerHTML=`<div class="lo-docs-in"><div class="empty"><div class="empty-icon">📎</div><div class="empty-text">${L&&L.lesseeName?'This lease is not linked to a tenant in Properties yet.':'Fill in the tenant first.'}</div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px;">Documents belong to the tenant — add the tenant to the room in Properties, then they show here.</div></div></div>`; return; }
+  _openDocsCtx(ctx,_docPerson&&_docCtx&&JSON.stringify(_docCtx)===JSON.stringify(ctx)?_docPerson:'main');
+}
+function _loDocsBadge(){
+  const el=document.getElementById('loDocsN'); if(!el)return;
+  const L=_loLease(), ctx=L&&_leaseDocCtx(L), n=ctx?_leaseDocCount(ctx):0; el.textContent=n?' ('+n+')':'';
+}
+function _docsAfterChange(){ try{ if(curTab==='lease'&&!document.getElementById('leaseOverlay').classList.contains('open'))renderLease(); }catch(e){} try{ _loDocsBadge(); }catch(e){} }
 function _openDocsCtx(ctx,person){
   if(ctx.kind==='room'){ const p=S.properties.find(x=>x.id===ctx.pid), r=((p&&p.rooms)||[]).find(x=>x.id===ctx.rid); if(p&&r&&_settleLegacyDocs(p,r))sched(); }
   const h=_ctxHolder(ctx);
@@ -6977,6 +7015,12 @@ function _openDocsCtx(ctx,person){
       ${list?`<div class="doc-files">${list}</div>`:''}
     </div>`;
   }).join('');
+  const _ov=document.getElementById('leaseOverlay'), _panel=document.getElementById('loDocs');
+  if(_docsInPanel&&_panel&&_ov&&_ov.classList.contains('open')&&_loMode==='docs'){
+    _panel.innerHTML=`<div class="lo-docs-in"><div style="font-size:15px;font-weight:700;margin-bottom:2px;">📎 ${_escHtml((cur&&cur.name)||h.name||'Tenant')}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">${_escHtml(_ctxLabel(ctx))}${ctx.kind==='past'?' · <b>Past tenant</b>':''}</div>${tabs}${rows}</div>`;
+    _loDocsBadge(); return;
+  }
   openM('📎 Documents — '+_escHtml((cur&&cur.name)||h.name||'Tenant'),`
     <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">${_escHtml(_ctxLabel(ctx))}${ctx.kind==='past'?' · <b>Past tenant</b>':''}</div>
     ${tabs}
@@ -7042,7 +7086,7 @@ async function handleDocUpload(event){
   }
   }finally{ clearInterval(holdT); }
   if(done){ sched(); toast('✅ '+done+' file'+(done>1?'s':'')+' uploaded'); }
-  _openDocsCtx(tg.ctx,tg.person); if(vRoom)try{renderRoomDetail();}catch(e){}
+  _openDocsCtx(tg.ctx,tg.person); if(vRoom)try{renderRoomDetail();}catch(e){} _docsAfterChange();
 }
 async function delDocFile(ctx,person,docKey,i){
   if(!isAdmin){toast('❌ Only admin can delete documents');return;}
@@ -7050,7 +7094,7 @@ async function delDocFile(ctx,person,docKey,i){
   if(!confirm('Delete "'+(f.name||'file')+'" from the app?'+(f.drive==='done'?'\n\n(The copy in Google Drive is kept as a backup.)':'')))return;
   arr.splice(i,1); _delFileData(f);
   actLog('Document deleted — '+docKey+' for '+(h.name||'tenant'));
-  sched(); _openDocsCtx(ctx,person); if(vRoom)try{renderRoomDetail();}catch(e){}
+  sched(); _openDocsCtx(ctx,person); if(vRoom)try{renderRoomDetail();}catch(e){} _docsAfterChange();
 }
 
 // ── in-app viewer: view · share · download · print ──
@@ -9401,7 +9445,7 @@ function clearToken(pid,rid){
 
 
 // ── SETTINGS ──
-const APP_VERSION='2 Jan 2027 · leases in site order';   // change with every update, so the phone shows whether it has the latest
+const APP_VERSION='2 Jan 2027 · lease documents';   // change with every update, so the phone shows whether it has the latest
 function renderSettings(){
   curTab='settings';
   const mc=document.getElementById('mc');
@@ -9655,6 +9699,30 @@ function _leaseDocOld(l,dk){
   const f=_leaseDocFiles(l,dk); if(!f.length||_leaseDocOn(l,dk))return null;
   return {on:f.find(Boolean)||''};
 }
+// ── the tenant's documents for a lease (current tenant → room documents; tenant who left → past-tenant documents) ──
+function _leaseDocCtx(l){
+  if(!l||!l.lesseeName)return null;
+  if(leaseIsCurrent(l)){ const rm=_leaseRoomFor(l); if(rm)return {kind:'room',pid:rm.p.id,rid:rm.r.id}; }
+  const past=(S.pastTenants||[]).filter(t=>_sameName(t.name,l.lesseeName)&&((l.roomId&&t.roomId===l.roomId)||(!l.roomId&&(!l.propertyId||t.propertyId===l.propertyId))))
+    .sort((a,b)=>String(b.vacatingDate||'').localeCompare(String(a.vacatingDate||'')));
+  if(past[0])return {kind:'past',tid:past[0].id};
+  const rm=_leaseRoomFor(l); return rm?{kind:'room',pid:rm.p.id,rid:rm.r.id}:null;
+}
+function _leaseDocCount(ctx){ const h=ctx&&_ctxHolder(ctx); if(!h||!h.docs)return 0; let n=0; Object.values(h.docs).forEach(pp=>Object.values(pp||{}).forEach(a=>n+=(a||[]).length)); return n; }
+// the signed copy of THIS lease: a lease-deed file for its period, else one uploaded from ~2 months before its start
+function _leaseSignedCopy(l,ctx){
+  const h=ctx&&_ctxHolder(ctx); if(!h)return null;
+  const fs=_slot(h,'main','lease_deed'); if(!fs.length)return null;
+  let i=fs.findIndex(f=>f.period&&f.period.start===l.leaseStart);
+  if(i<0){ const from=_minusDays(_isoDay(l.leaseStart||l.agrDate||''),60);
+    // a file marked for another (earlier) lease period is not this lease's copy
+    const ok=fs.map((f,k)=>({k,f,at:_isoDay(f.at)})).filter(x=>!(x.f.period&&x.f.period.end&&String(x.f.period.end)<String(l.leaseStart||'')))
+      .filter(x=>!from||!x.at||x.at>=from).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+    i=ok.length?ok[0].k:-1; }
+  return i<0?null:{i,f:fs[i]};
+}
+function openLeaseDocs(id){ const l=(S.leases||[]).find(x=>x.id===id); const ctx=_leaseDocCtx(l); if(!ctx){ toast('ℹ️ This lease is not linked to a tenant in Properties',4000); return; } _openDocsCtx(ctx); }
+function openLeaseSigned(id){ const l=(S.leases||[]).find(x=>x.id===id), ctx=_leaseDocCtx(l), s=_leaseSignedCopy(l,ctx); if(!s){ openLeaseDocs(id); return; } viewDocSlot(ctx,'main','lease_deed',s.i); }
 function leaseSignInfo(l){
   if(l.signedOn)return{done:true,on:l.signedOn,src:''};
   if(l.markedRenewed)return{done:true,on:l.createdAt||'',src:''};
@@ -9999,7 +10067,7 @@ function draftRenewalFromModal(){
     if(siteLessor(old.propertyId))applyLessor(L,siteLessor(old.propertyId));
     delete L.renewedOn;delete L.renewedBy;delete L.signedOn;delete L.signedBy;delete L.closedOn;delete L.closedBy;delete L.police;
     _curLeaseId=null;_isRenewal=true;
-    document.getElementById('leaseOverlay').classList.add('open');
+    document.getElementById('leaseOverlay').classList.add('open'); loTab('details'); setTimeout(_loDocsBadge,50);
     const printBtn=document.getElementById('loPrintBtn');if(printBtn)printBtn.style.display=isAdmin?'':'none';
     const wordBtn=document.getElementById('loWordBtn');if(wordBtn)wordBtn.style.display=isAdmin?'':'none';
     _leaseDraftBase={...L};
@@ -10108,15 +10176,21 @@ function _lsCard(l,drafts){
   const polBox=_cur&&!dr?`<div class="ar-tags" style="margin-top:8px;">${_sg.done?`<span class="ar-tag g">✓ Signed${_sg.on?' '+fd(_sg.on):''}</span>`:`<span class="ar-tag a">⏳ Not signed yet</span>`}${_pv.done?`<span class="ar-tag g">🚔 Police verified</span>`:`<span class="ar-tag b">🚔 Police pending</span>`}</div>`
       +(()=>{ const B=[]; if(!_sg.done)B.push(`<button class="s" onclick="openAgrSigned('${l.id}')">✅ Signed</button>`); if(!_pv.done)B.push(`<button class="p" onclick="openPoliceDone('lease','${l.id}')">🚔 Police done</button>`); if(!_sg.done&&!_pv.done)B.push(`<button onclick="agrBothDone('${l.id}')">Both done</button>`);
         return B.length?`<div class="ar-btns" style="grid-template-columns:repeat(${B.length},minmax(0,1fr));">${B.join('')}</div>`:''; })():'';
+  const dctx=st==='draft'?null:_leaseDocCtx(l), dn=dctx?_leaseDocCount(dctx):0, sc=dctx?_leaseSignedCopy(l,dctx):null;
   const acts=[main,
     `<button class="lsb" onclick="openLeaseDeed('${l.id}')">📄 View</button>`,
     `<button class="lsb" onclick="shareLeaseWhatsApp('${l.id}')">📤 Share</button>`].filter(Boolean);
+  // documents row: the signed copy (or a warning to upload it) + all the tenant's documents
+  const docsBtn=dctx?`<button class="btn btn-ghost btn-xs" style="flex-shrink:0;" onclick="openLeaseDocs('${l.id}')">📎 All docs${dn?' ('+dn+')':''}</button>`:'';
+  const scBox=!dctx||st==='draft'?'':`<div style="margin-top:8px;display:flex;gap:6px;align-items:center;">${sc?`<button class="btn btn-ghost btn-xs" style="flex:1;justify-content:center;" onclick="openLeaseSigned('${l.id}')">📑 Signed copy${sc.f.at?' · '+fd(_isoDay(sc.f.at)):''}</button>`
+    :_sg.done&&!dr?`<span style="flex:1;font-size:12px;color:#B45309;">⚠️ Signed copy not uploaded</span><label for="docFileInput" class="btn btn-orange btn-xs" style="cursor:pointer;flex-shrink:0;" onclick="setDocTarget(${_ctxStr(dctx)},'main','lease_deed')">📤 Upload</label>`
+    :'<span style="flex:1;"></span>'}${docsBtn}</div>`;
   return `<div class="ls-card ${st==='expired'?'ls-exp':st==='expiring'?'ls-soon':st==='draft'?'ls-dft':(st==='renewed'||st==='closed')?'ls-past':''}">
     <div class="ls-top"><div style="min-width:0;"><div class="ls-name">${l.lesseeName||'—'}</div>
       <div class="ls-sub">${l.propertyName||'—'}${leaseUnitLabel(l)?' · '+leaseUnitLabel(l):''}${l.rentAmt?' · ₹'+Number(l.rentAmt).toLocaleString('en-IN')+'/mo':''}</div></div>
       <div style="text-align:right;flex-shrink:0;">${leaseStatusBadge(l)}</div></div>
     <div class="ls-per">${fd(l.leaseStart)} → ${fd(l.leaseEnd)}${days?' · '+days:''}</div>
-    ${draftBox}${polBox}
+    ${draftBox}${polBox}${scBox}
     <div class="ls-bar" style="grid-template-columns:repeat(${acts.length},minmax(0,1fr))${isAdmin?' 44px':''};">${acts.join('')}${isAdmin?`<button class="lsb lsb-del" title="Delete" onclick="deleteLease('${l.id}')">🗑</button>`:''}</div>
   </div>`;
 }
@@ -10304,7 +10378,7 @@ function openLeaseDeed(leaseId=null,pid=null,rid=null){
   if(printBtn)printBtn.style.display=isAdmin?'':'none';
   const wordBtn=document.getElementById('loWordBtn');
   if(wordBtn)wordBtn.style.display=isAdmin?'':'none';
-  ov.classList.add('open');
+  ov.classList.add('open'); loTab('details'); setTimeout(_loDocsBadge,50);
   if(!leaseId&&L.ptSet==null)L.ptSet=S.deedDefaultSet||'';
   _leaseDraftBase={...L};
   _ptEditing=null;
@@ -10321,7 +10395,7 @@ function _loAskLeave(){ // true = ok to close
   if(confirm('You have unsaved changes.\n\nOK = Save and close\nCancel = more options')){ saveLease(); return !_loDirty(); }
   return confirm('Close WITHOUT saving your changes?');
 }
-function _closeLeaseDeedCore(){document.getElementById('leaseOverlay').classList.remove('open');}
+function _closeLeaseDeedCore(){document.getElementById('leaseOverlay').classList.remove('open'); _docsInPanel=false; _loMode='details'; try{ if(curTab==='lease')renderLease(); }catch(e){} }
 function closeLeaseDeed(force){
   if(!force&&!_loAskLeave())return;
   _closeLeaseDeedCore();
